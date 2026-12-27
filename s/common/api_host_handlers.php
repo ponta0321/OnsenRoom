@@ -149,11 +149,33 @@ function ai_gm_handle_token_issue($room_id) {
     // Phase 1 では自己チェック機構は起動時 js 側実装がまだなので ack 強制はスキップ (TODO: §1.8 で復活)
 
     $scopes_in = $body['scopes'] ?? ['read', 'write', 'gm_store'];
-    $valid_scopes = ['read', 'write', 'gm_store'];
+    // v4.0 統合: pl_proxy / app も発行可能。ただしホストが PL 用に発行する場合は
+    //   「誰の pl_proxy か」を発行時に明示する必要あり (as_participant_id パラメータ)
+    $valid_scopes = ['read', 'write', 'gm_store', 'pl_proxy', 'app'];
     $scopes = array_values(array_intersect($valid_scopes, (array)$scopes_in));
     if (empty($scopes)) {
         ai_gm_error(400, 'validation_error', 'At least one valid scope required',
             ['valid_scopes' => $valid_scopes]);
+    }
+
+    // pl_proxy スコープを含む場合は as_participant_id が必須 (本人代行の対象 ID)
+    // それ以外のスコープ (read/write/gm_store/app) ではホスト発行なので issued_by = ホスト自身
+    $contains_pl_proxy = in_array('pl_proxy', $scopes, true);
+    $as_pid = isset($body['as_participant_id']) && $body['as_participant_id'] !== ''
+        ? (string)$body['as_participant_id']
+        : null;
+
+    if ($contains_pl_proxy) {
+        if ($as_pid === null) {
+            ai_gm_error(400, 'validation_error',
+                'as_participant_id is required when scopes include pl_proxy');
+        }
+        if (!preg_match('/^[a-zA-Z0-9]+$/', $as_pid)) {
+            ai_gm_error(400, 'validation_error', 'Invalid as_participant_id');
+        }
+        $issued_by_pid = $as_pid;
+    } else {
+        $issued_by_pid = $host['principal_id'];
     }
 
     $ttl_hours = (int)($body['ttl_hours'] ?? AI_GM_TOKEN_TTL_HOURS);
@@ -174,15 +196,16 @@ function ai_gm_handle_token_issue($room_id) {
     $expires_at = date('c', time() + $ttl_hours * 3600);
 
     $pdo = ai_gm_meta_db();
-    $stmt = $pdo->prepare('INSERT INTO tokens (token_id, room_id, token, scopes, label, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
-    $stmt->execute([$token_id, $room_id, $token, implode(',', $scopes), $label, $expires_at, $now]);
+    $stmt = $pdo->prepare('INSERT INTO tokens (token_id, room_id, token, scopes, label, expires_at, created_at, issued_by_participant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+    $stmt->execute([$token_id, $room_id, $token, implode(',', $scopes), $label, $expires_at, $now, $issued_by_pid]);
 
     ai_gm_audit_log($room_id, $token_id, 'token_issued', [
-        'by'         => $host['principal_id'],
-        'scopes'     => $scopes,
-        'ttl_hours'  => $ttl_hours,
-        'label'      => $label,
-        'expires_at' => $expires_at,
+        'by'            => $host['principal_id'],
+        'issued_for'    => $issued_by_pid,
+        'scopes'        => $scopes,
+        'ttl_hours'     => $ttl_hours,
+        'label'         => $label,
+        'expires_at'    => $expires_at,
     ]);
 
     ai_gm_json_response(201, [

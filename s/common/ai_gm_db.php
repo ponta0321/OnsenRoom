@@ -51,6 +51,7 @@ function ai_gm_meta_db() {
     $pdo = ai_gm_pdo_open($path);
     ai_gm_ensure_schema($pdo, 'meta', [
         1 => __DIR__ . '/migrations/meta_v1.php',
+        2 => __DIR__ . '/migrations/meta_v2.php',
     ]);
     return $pdo;
 }

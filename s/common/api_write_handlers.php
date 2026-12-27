@@ -21,16 +21,70 @@ if (!defined('AI_GM_RUNTIME_ENABLED') || !AI_GM_RUNTIME_ENABLED) {
 
 // -----------------------------------------------------------------------------
 // 共通: Bearer write 認証 + トークン room_id 一致 + レート制限 + 一時停止
+//
+// v4.0 統合: write または pl_proxy のどちらかが必要。両方を受け入れることで
+//   AI GM (write 名義) と PL 本人代行 (pl_proxy 名義) を同じハンドラで処理する。
 // -----------------------------------------------------------------------------
 
 function ai_gm_require_write_auth($room_id, $method, $path) {
-    $auth = ai_gm_require_auth(['write']);
+    // write または pl_proxy のどちらかがあれば書込可能
+    // (require_auth は AND でチェックするので、ここでは空配列で認証だけ通し、
+    //  その後に手動で OR チェック)
+    $auth = ai_gm_require_auth([]);
     if ($auth['room_id'] !== $room_id) {
         ai_gm_error(403, 'forbidden_scope', 'Token does not belong to this room');
+    }
+    $has_write    = in_array('write',    $auth['scopes'], true);
+    $has_pl_proxy = in_array('pl_proxy', $auth['scopes'], true);
+    if (!$has_write && !$has_pl_proxy) {
+        ai_gm_error(403, 'forbidden_scope',
+            "Required scope 'write' or 'pl_proxy' not granted",
+            ['granted' => $auth['scopes']]
+        );
     }
     ai_gm_check_paused($room_id, $method, $path);
     ai_gm_check_rate_limit($room_id, 'write');
     return $auth;
+}
+
+/**
+ * ハンドラ内で「誰の名義で書き込むか」を解決する共通関数。
+ *
+ * - pl_proxy スコープ付きトークン: issued_by_participant_id を principal として返す
+ *   author_display_name も指定なければルームの participant 名を補完 (可能なら)
+ * - write スコープ (旧 AI GM 用): ai_gm_<token_id先頭16文字> を principal、GM を author
+ *
+ * @return ['principal_id' => string, 'author_display_name' => string, 'actor_mode' => string, 'actor' => string]
+ */
+function ai_gm_resolve_actor(array $auth, $requested_author_name = null) {
+    $has_pl_proxy = in_array('pl_proxy', $auth['scopes'], true);
+    if ($has_pl_proxy) {
+        $pid = $auth['issued_by_participant_id'];
+        if ($pid === null || $pid === '') {
+            ai_gm_error(500, 'internal_error',
+                'pl_proxy token missing issued_by_participant_id (migration not applied?)');
+        }
+        $author = $requested_author_name !== null && $requested_author_name !== ''
+            ? $requested_author_name
+            : $pid;  // 代行者名が明示されなければ participant_id をそのまま
+        return [
+            'principal_id'        => $pid,
+            'author_display_name' => $author,
+            'actor_mode'          => 'pl_proxy',
+            'actor'               => 'user:' . $pid,
+        ];
+    }
+    // write (AI GM)
+    $pid = 'ai_gm_' . substr($auth['token_id'], 0, 16);
+    $author = $requested_author_name !== null && $requested_author_name !== ''
+        ? $requested_author_name
+        : 'GM';
+    return [
+        'principal_id'        => $pid,
+        'author_display_name' => $author,
+        'actor_mode'          => 'ai_gm',
+        'actor'               => 'ai_gm:' . $auth['token_id'],
+    ];
 }
 
 // -----------------------------------------------------------------------------
@@ -82,12 +136,14 @@ function ai_gm_handle_post_message($room_id) {
         ai_gm_error(400, 'validation_error', 'channel must be main|chat|observer');
     }
 
-    $author_display_name = isset($body['author_display_name']) && $body['author_display_name'] !== ''
+    $requested_author = isset($body['author_display_name']) && $body['author_display_name'] !== ''
         ? (string)$body['author_display_name']
-        : 'GM';
-    if (mb_strlen($author_display_name) > 40) {
+        : null;
+    if ($requested_author !== null && mb_strlen($requested_author) > 40) {
         ai_gm_error(400, 'validation_error', 'author_display_name is too long (max 40 chars)');
     }
+    $actor_info = ai_gm_resolve_actor($auth, $requested_author);
+    $author_display_name = $actor_info['author_display_name'];
 
     $chat_color = isset($body['chat_color']) && $body['chat_color'] !== null
         ? (string)$body['chat_color']
@@ -151,11 +207,12 @@ function ai_gm_handle_post_message($room_id) {
             ai_gm_error(500, 'internal_error', 'Failed to load room data');
         }
 
-        // 既存 putcomment.php と同じ構造で <content> ノード追加
+        // v4.0 統合: principal / author / actor は ai_gm_resolve_actor が返す値を使う
+        //   - AI GM (write): principal = ai_gm_<token_id>、actor = ai_gm:<token_id>
+        //   - PL 本人代行 (pl_proxy): principal = issued_by_participant_id、actor = user:<pid>
         $say_time = time();
-        // GM 投稿なので principal は仮想 ID (auth の token_id から派生、既存 ID と衝突しない形式)
-        $virtual_principal = 'ai_gm_' . substr($auth['token_id'], 0, 16);
-        $message_id = creatChatMsgId($virtual_principal, $say_time);
+        $principal = $actor_info['principal_id'];
+        $message_id = creatChatMsgId($principal, $say_time);
 
         $BContent = $xml->body->addChild('content');
         $BContent->addAttribute('id', $message_id);
@@ -174,7 +231,7 @@ function ai_gm_handle_post_message($room_id) {
         }
 
         // 保存 (saveRoomXmlFile は AI GM 有効ルームで秘匿本文を sanitize する)
-        $saved = saveRoomXmlFile($xml, $room_file, $virtual_principal, $author_display_name, 0);
+        $saved = saveRoomXmlFile($xml, $room_file, $principal, $author_display_name, 0);
         $lock->unflock($room_dir);
 
         if (!$saved) {
@@ -182,13 +239,13 @@ function ai_gm_handle_post_message($room_id) {
         }
 
         // events.sqlite に chat_posted を INSERT
-        $event_seq = ai_gm_hook_event($room_id, 'chat_posted', 'ai_gm:' . $auth['token_id'], [
+        $event_seq = ai_gm_hook_event($room_id, 'chat_posted', $actor_info['actor'], [
             'message_id'  => $message_id,
             'channel'     => $channel,
             'author'      => $author_display_name,
             'visibility'  => ['kind' => $v_kind, 'recipients' => $v_recipients],
             'text'        => $text,
-            'actor_mode'  => 'ai_gm',
+            'actor_mode'  => $actor_info['actor_mode'],
         ]);
 
         $response = [
@@ -354,9 +411,11 @@ function ai_gm_handle_post_dice($room_id) {
     // ダイス実行: system が null / onsen_internal なら内部 rollDice、それ以外は BCDice
     ai_gm_ensure_room_helpers();
     $use_bcdice = ($system !== null && $system !== 'onsen_internal' && $system !== '');
-    $author_display_name = isset($body['author_display_name']) && $body['author_display_name'] !== ''
+    $requested_author = isset($body['author_display_name']) && $body['author_display_name'] !== ''
         ? (string)$body['author_display_name']
-        : 'GM';
+        : null;
+    $actor_info = ai_gm_resolve_actor($auth, $requested_author);
+    $author_display_name = $actor_info['author_display_name'];
 
     if ($use_bcdice) {
         $bc = ai_gm_call_bcdice($system, $command);
@@ -429,8 +488,8 @@ function ai_gm_handle_post_dice($room_id) {
         }
 
         $say_time = time();
-        $virtual_principal = 'ai_gm_' . substr($auth['token_id'], 0, 16);
-        $message_id = creatChatMsgId($virtual_principal, $say_time);
+        $principal = $actor_info['principal_id'];
+        $message_id = creatChatMsgId($principal, $say_time);
         $dice_id    = 'd_' . bin2hex(random_bytes(8));
 
         $BContent = $xml->body->addChild('content');
@@ -441,7 +500,7 @@ function ai_gm_handle_post_dice($room_id) {
         $BContent->addChild('author', htmlentities($author_display_name, ENT_XML1));
         $BContent->addChild('ctyp', '1'); // システムメッセージ扱い
 
-        $saved = saveRoomXmlFile($xml, $room_file, $virtual_principal, $author_display_name, 0);
+        $saved = saveRoomXmlFile($xml, $room_file, $principal, $author_display_name, 0);
         $lock->unflock($room_dir);
         if (!$saved) {
             ai_gm_error(500, 'internal_error', 'Failed to save room data');
@@ -474,7 +533,7 @@ function ai_gm_handle_post_dice($room_id) {
         }
 
         // events.sqlite に dice_rolled を INSERT
-        $event_seq = ai_gm_hook_event($room_id, 'dice_rolled', 'ai_gm:' . $auth['token_id'], [
+        $event_seq = ai_gm_hook_event($room_id, 'dice_rolled', $actor_info['actor'], [
             'dice_id'      => $dice_id,
             'message_id'   => $message_id,
             'character_id' => $character_id,
@@ -486,7 +545,7 @@ function ai_gm_handle_post_dice($room_id) {
             'secret'       => $secret,
             'recipients'   => $recipients,
             'raw_text'     => $raw_text,
-            'actor_mode'   => 'ai_gm',
+            'actor_mode'   => $actor_info['actor_mode'],
         ]);
 
         $response = [
@@ -608,6 +667,16 @@ function ai_gm_handle_post_counter($room_id, $character_id) {
         ai_gm_error(404, 'not_found', 'character not found');
     }
 
+    // actor 解決 (v4.0 統合: write → GM 名義 / pl_proxy → 本人名義)
+    $actor_info = ai_gm_resolve_actor($auth, null);
+    // pl_proxy は自分所有のキャラのみ操作可能 (安全性)
+    if ($actor_info['actor_mode'] === 'pl_proxy' && $owner_pid !== $actor_info['principal_id']) {
+        ai_gm_error(403, 'forbidden_owner',
+            'pl_proxy can only modify own characters',
+            ['your_pid' => $actor_info['principal_id'], 'owner_pid' => $owner_pid]
+        );
+    }
+
     // キャラロック (キャラ単位、既存 updatechardata.php と互換)
     $char_dir = dirname($char_file) . '/';
     $lock = new classFileLock($char_dir, $character_id . '_lockfile', 5);
@@ -646,7 +715,7 @@ function ai_gm_handle_post_counter($room_id, $character_id) {
         }
 
         // events.sqlite に counter_changed を INSERT
-        $event_seq = ai_gm_hook_event($room_id, 'counter_changed', 'ai_gm:' . $auth['token_id'], [
+        $event_seq = ai_gm_hook_event($room_id, 'counter_changed', $actor_info['actor'], [
             'character_id'        => $character_id,
             'counter_name'        => $counter_name,
             'value_before_numeric'=> $before_numeric,
@@ -654,7 +723,7 @@ function ai_gm_handle_post_counter($room_id, $character_id) {
             'value_after_numeric' => (float)$after_int,
             'value_after_raw'     => (string)$after_int,
             'reason'              => $reason,
-            'actor_mode'          => 'ai_gm',
+            'actor_mode'          => $actor_info['actor_mode'],
         ]);
 
         $response = [

@@ -128,11 +128,24 @@ function ai_gm_require_auth(array $required_scopes = []) {
     }
 
     return [
-        'token_id'     => $record['token_id'],
-        'room_id'      => $record['room_id'],
-        'scopes'       => $granted,
-        'token_record' => $record,
+        'token_id'                  => $record['token_id'],
+        'room_id'                   => $record['room_id'],
+        'scopes'                    => $granted,
+        'issued_by_participant_id'  => isset($record['issued_by_participant_id']) ? $record['issued_by_participant_id'] : null,
+        'token_record'              => $record,
     ];
+}
+
+/**
+ * 既知スコープ一覧 (v4.0 統合後)。
+ * - read      読取全般
+ * - write     AI GM 名義の書込 (発言・ダイス・カウンター等)
+ * - gm_store  GM 専用 KV の書込
+ * - pl_proxy  PL 本人名義の書込 (発行者 participant_id を principal として使用)
+ * - app       第三者アプリ用 (将来、Phase 4 以降で導入)
+ */
+function ai_gm_known_scopes() {
+    return ['read', 'write', 'gm_store', 'pl_proxy', 'app'];
 }
 
 // -----------------------------------------------------------------------------
