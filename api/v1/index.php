@@ -38,6 +38,7 @@ require_once __DIR__ . '/../../s/common/api_gm_status.php';
 require_once __DIR__ . '/../../s/common/api_read_handlers.php';
 require_once __DIR__ . '/../../s/common/api_events.php';
 require_once __DIR__ . '/../../s/common/api_write_handlers.php';
+require_once __DIR__ . '/../../s/common/api_gm_store.php';
 require_once __DIR__ . '/../../s/common/ai_gm_event_hook.php';
 
 ai_gm_debug('request.enter', ['method' => $_SERVER['REQUEST_METHOD'] ?? '?', 'uri' => $_SERVER['REQUEST_URI'] ?? '?']);
@@ -126,6 +127,24 @@ try {
     }
     if (preg_match('#^/rooms/([^/]+)/characters/([^/]+)/counters$#', $path, $m) && $method === 'POST') {
         ai_gm_handle_post_counter($m[1], $m[2]);
+    }
+
+    // ----- gm_store (Bearer gm_store スコープ) -----
+    // 順序注意: batch を先にマッチさせる
+    if (preg_match('#^/rooms/([^/]+)/gm_store/batch$#', $path, $m) && $method === 'POST') {
+        ai_gm_handle_gm_store_batch($m[1]);
+    }
+    if (preg_match('#^/rooms/([^/]+)/gm_store/([a-zA-Z0-9:_./\-]+)$#', $path, $m)) {
+        if ($method === 'GET')    ai_gm_handle_gm_store_get($m[1], $m[2]);
+        if ($method === 'PUT')    ai_gm_handle_gm_store_put($m[1], $m[2]);
+        if ($method === 'DELETE') ai_gm_handle_gm_store_delete($m[1], $m[2]);
+    }
+    if (preg_match('#^/rooms/([^/]+)/gm_store$#', $path, $m) && $method === 'GET') {
+        ai_gm_handle_gm_store_search($m[1]);
+    }
+    if (preg_match('#^/rooms/([^/]+)/settings$#', $path, $m)) {
+        if ($method === 'GET') ai_gm_handle_settings_get($m[1]);
+        if ($method === 'PUT') ai_gm_handle_settings_put($m[1]);
     }
     if (preg_match('#^/rooms/([^/]+)/characters$#', $path, $m) && $method === 'GET') {
         ai_gm_handle_list_characters($m[1]);
