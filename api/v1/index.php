@@ -128,6 +128,10 @@ try {
     if (preg_match('#^/rooms/([^/]+)/characters/([^/]+)/counters$#', $path, $m) && $method === 'POST') {
         ai_gm_handle_post_counter($m[1], $m[2]);
     }
+    if (preg_match('#^/rooms/([^/]+)/room-config$#', $path, $m)) {
+        if ($method === 'GET')   ai_gm_handle_get_room_config($m[1]);
+        if ($method === 'PATCH') ai_gm_handle_patch_room_config($m[1]);
+    }
 
     // ----- gm_store (Bearer gm_store スコープ) -----
     // 順序注意: batch を先にマッチさせる

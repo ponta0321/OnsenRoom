@@ -807,6 +807,163 @@ function ai_gm_handle_post_counter($room_id, $character_id) {
 }
 
 // -----------------------------------------------------------------------------
+// GET /rooms/{room_id}/room-config
+// -----------------------------------------------------------------------------
+//
+// ルーム共通設定を読む。既存の data.xml head の主要フィールドを JSON で返却。
+// 読取は Bearer read スコープのみ。
+//
+
+function ai_gm_handle_get_room_config($room_id) {
+    $auth = ai_gm_require_auth(['read']);
+    if ($auth['room_id'] !== $room_id) {
+        ai_gm_error(403, 'forbidden_scope', 'Token does not belong to this room');
+    }
+    ai_gm_check_rate_limit($room_id, 'read');
+
+    ai_gm_ensure_room_helpers();
+    $safe_room_id = basename($room_id);
+    if ($safe_room_id !== $room_id || !preg_match('/^[a-zA-Z0-9_-]+$/', $safe_room_id)) {
+        ai_gm_error(400, 'validation_error', 'Invalid room_id');
+    }
+    $room_dir  = DIR_ROOT . 'r/n/' . $safe_room_id . '/';
+    $room_file = $room_dir . 'data.xml';
+    $mirror    = $room_dir . 'data-mirror.xml';
+    if (!file_exists($room_file)) {
+        ai_gm_error(404, 'not_found', 'Room not found');
+    }
+    $xml = autoloadXmlFile($room_file, $mirror);
+    if ($xml === false) {
+        ai_gm_error(500, 'internal_error', 'Failed to load room data');
+    }
+
+    ai_gm_json_response(200, [
+        'dicebot'          => (string)$xml->head->game_dicebot,
+        'board_width'      => (int)((string)$xml->head->game_boardwidth ?: 17),
+        'board_height'     => (int)((string)$xml->head->game_boardheight ?: 20),
+        'grid'             => (int)((string)$xml->head->game_grid ?: 32),
+        'background_url'   => (string)$xml->head->game_backimage ?: null,
+        'bgm_url'          => (string)$xml->head->game_music ?: null,
+        'bgm_state'        => (string)$xml->head->game_music_state ?: 'stop',
+        'room_name'        => (string)$xml->head->name,
+    ]);
+}
+
+// -----------------------------------------------------------------------------
+// PATCH /rooms/{room_id}/room-config
+// -----------------------------------------------------------------------------
+//
+// 部分更新。未指定フィールドは変更なし。
+// 対象: dicebot, board_width, board_height, grid, background_url, bgm_url, bgm_state, room_name
+// 必要スコープ: write または pl_proxy (共通設定変更はルーム運営行為なので write 推奨、
+//   ただし本人代行でも使えるよう OR 認証)
+//
+
+function ai_gm_handle_patch_room_config($room_id) {
+    $auth = ai_gm_require_write_auth($room_id, 'PATCH', '/rooms/' . $room_id . '/room-config');
+    $actor_info = ai_gm_resolve_actor($auth, null);
+
+    $raw = file_get_contents('php://input');
+    $body = json_decode($raw, true);
+    if (!is_array($body)) {
+        ai_gm_error(400, 'validation_error', 'Invalid JSON body');
+    }
+
+    // 更新可能フィールドとバリデーション
+    $updates = []; // [xml_tag => new_string_value]
+
+    if (array_key_exists('dicebot', $body)) {
+        $v = (string)$body['dicebot'];
+        if (!preg_match('/^(g\d{2}|bac_[A-Za-z0-9_.-]+)$/', $v) && $v !== '') {
+            ai_gm_error(400, 'validation_error', 'Invalid dicebot format (expected g\\d\\d or bac_<system>)');
+        }
+        $updates['game_dicebot'] = $v;
+    }
+    foreach (['board_width' => 'game_boardwidth', 'board_height' => 'game_boardheight', 'grid' => 'game_grid'] as $key => $tag) {
+        if (array_key_exists($key, $body)) {
+            if (!is_numeric($body[$key])) {
+                ai_gm_error(400, 'validation_error', "$key must be numeric");
+            }
+            $n = (int)$body[$key];
+            if ($key === 'grid') {
+                if ($n < 8 || $n > 128) ai_gm_error(400, 'validation_error', 'grid out of range (8-128)');
+            } else {
+                if ($n < 5 || $n > 200) ai_gm_error(400, 'validation_error', "$key out of range (5-200)");
+            }
+            $updates[$tag] = (string)$n;
+        }
+    }
+    foreach (['background_url' => 'game_backimage', 'bgm_url' => 'game_music'] as $key => $tag) {
+        if (array_key_exists($key, $body)) {
+            $v = $body[$key] === null ? '' : (string)$body[$key];
+            if ($v !== '' && mb_strlen($v) > 500) {
+                ai_gm_error(400, 'validation_error', "$key too long");
+            }
+            $updates[$tag] = $v;
+        }
+    }
+    if (array_key_exists('bgm_state', $body)) {
+        $v = (string)$body['bgm_state'];
+        if (!in_array($v, ['play', 'stop', 'pause'], true)) {
+            ai_gm_error(400, 'validation_error', 'bgm_state must be play|stop|pause');
+        }
+        $updates['game_music_state'] = $v;
+    }
+    if (array_key_exists('room_name', $body)) {
+        $v = (string)$body['room_name'];
+        if (mb_strlen($v) > 100) {
+            ai_gm_error(400, 'validation_error', 'room_name too long (max 100)');
+        }
+        $updates['name'] = $v;
+    }
+
+    if (empty($updates)) {
+        ai_gm_error(400, 'validation_error', 'No updatable fields given');
+    }
+
+    [$safe_room_id, $room_dir, $room_file, $mirror] = ai_gm_open_room_for_write($room_id);
+    $lock = new classFileLock($room_dir, $safe_room_id . '_lockfile', 5);
+    if (!$lock->flock($room_dir)) {
+        ai_gm_error(503, 'lock_timeout', 'Failed to acquire room lock');
+    }
+
+    try {
+        $xml = autoloadXmlFile($room_file, $mirror);
+        if ($xml === false) {
+            $lock->unflock($room_dir);
+            ai_gm_error(500, 'internal_error', 'Failed to load room data');
+        }
+        $applied = [];
+        foreach ($updates as $tag => $new_val) {
+            $before = (string)$xml->head->{$tag};
+            $xml->head->{$tag} = $new_val;
+            $applied[$tag] = ['before' => $before, 'after' => $new_val];
+        }
+
+        $saved = saveRoomXmlFile($xml, $room_file, $actor_info['principal_id'], $actor_info['author_display_name'], 0);
+        $lock->unflock($room_dir);
+        if (!$saved) {
+            ai_gm_error(500, 'internal_error', 'Failed to save room data');
+        }
+
+        $event_seq = ai_gm_hook_event($room_id, 'room_config_changed', $actor_info['actor'], [
+            'updates'    => $applied,
+            'actor_mode' => $actor_info['actor_mode'],
+        ]);
+
+        ai_gm_json_response(200, [
+            'updates' => $applied,
+            'seq'     => $event_seq,
+        ]);
+    } catch (Exception $e) {
+        if (method_exists($lock, 'unflock')) {
+            $lock->unflock($room_dir);
+        }
+        throw $e;
+    }
+}
+
+// -----------------------------------------------------------------------------
 // GET /rooms/{room_id}/dice/{dice_id}
 // -----------------------------------------------------------------------------
 
