@@ -139,6 +139,12 @@ try {
     if (preg_match('#^/rooms/([^/]+)/characters/([^/]+)/stand$#', $path, $m) && $method === 'POST') {
         ai_gm_handle_post_character_stand($m[1], $m[2]);
     }
+    if (preg_match('#^/rooms/([^/]+)/characters/([^/]+)/image$#', $path, $m) && $method === 'POST') {
+        ai_gm_handle_post_character_image($m[1], $m[2]);
+    }
+    if (preg_match('#^/rooms/([^/]+)/board/background$#', $path, $m) && $method === 'POST') {
+        ai_gm_handle_post_board_background($m[1]);
+    }
     if (preg_match('#^/rooms/([^/]+)/room-config$#', $path, $m)) {
         if ($method === 'GET')   ai_gm_handle_get_room_config($m[1]);
         if ($method === 'PATCH') ai_gm_handle_patch_room_config($m[1]);

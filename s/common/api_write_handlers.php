@@ -988,6 +988,128 @@ function ai_gm_handle_patch_room_config($room_id) {
 }
 
 // -----------------------------------------------------------------------------
+// POST /rooms/{room_id}/board/background
+//
+// ルームのボード背景画像を base64 でアップロードする。
+// 既存 exe/uploadbgi.php (upload_state=image) 相当。
+//
+// body:
+//   image_base64: string (必須、data URL 可)
+//   mime: string (任意)
+//   sync_board_size: bool (任意、既定 true)
+//     true → アップロード画像サイズから game_boardwidth/height を自動調整 (既存挙動互換)
+//     false → ボード寸法は維持
+// -----------------------------------------------------------------------------
+
+function ai_gm_handle_post_board_background($room_id) {
+    $auth = ai_gm_require_write_auth($room_id, 'POST', '/rooms/' . $room_id . '/board/background');
+    $idem_key = ai_gm_check_idempotency($room_id, 'POST', '/rooms/' . $room_id . '/board/background');
+
+    $raw = file_get_contents('php://input');
+    $body = json_decode($raw, true);
+    if (!is_array($body)) {
+        ai_gm_error(400, 'validation_error', 'Invalid JSON body');
+    }
+    $max_bytes = defined('UPLOAD_BI_LIMIT_SIZE') ? UPLOAD_BI_LIMIT_SIZE : 1048576;
+
+    // api_character_handlers.php の ai_gm_decode_image_base64 を使う
+    if (!function_exists('ai_gm_decode_image_base64')) {
+        require_once DIR_ROOT . 's/common/api_character_handlers.php';
+    }
+    $img = ai_gm_decode_image_base64($body, $max_bytes);
+    $sync_board = isset($body['sync_board_size']) ? (bool)$body['sync_board_size'] : true;
+
+    [$safe_room_id, $room_dir, $room_file, $mirror] = ai_gm_open_room_for_write($room_id);
+    $lock = new classFileLock($room_dir, $safe_room_id . '_lockfile', 5);
+    if (!$lock->flock($room_dir)) {
+        ai_gm_error(503, 'lock_timeout', 'Failed to acquire room lock');
+    }
+
+    $actor_info = ai_gm_resolve_actor($auth, null);
+
+    try {
+        $xml = autoloadXmlFile($room_file, $mirror);
+        if ($xml === false) {
+            $lock->unflock($room_dir);
+            ai_gm_error(500, 'internal_error', 'Failed to load room data');
+        }
+
+        // ファイル保存 (既存 uploadbgi.php と同じ命名規則: uploadimage1<timestamp>)
+        $filename = 'uploadimage1' . (time() * 100 + mt_rand(0, 99));
+        $filepath = $room_dir . $filename;
+        if (file_put_contents($filepath, $img['raw']) === false) {
+            $lock->unflock($room_dir);
+            ai_gm_error(500, 'internal_error', 'Failed to write image file');
+        }
+        $image_url = URL_ROOT . 'r/n/' . $safe_room_id . '/' . $filename;
+
+        // ボード寸法の自動調整 (既存 uploadbgi.php 準拠)
+        $board_changed = null;
+        if ($sync_board && empty((string)$xml->head->game_syncboardsize)) {
+            $info = @getimagesize($filepath);
+            if ($info !== false) {
+                $w = $info[0];
+                $h = $info[1];
+                $mag = ($w < 544) ? (int)ceil(544 / $w) : 1;
+                $new_w = (int)ceil(($w * $mag) / 32);
+                $new_h = (int)ceil(($h * $mag) / 32);
+                $xml->head->game_boardwidth  = (string)$new_w;
+                $xml->head->game_boardheight = (string)$new_h;
+                $board_changed = ['width' => $new_w, 'height' => $new_h];
+                // adjustMappingData はコマ位置調整。重要だがここでは呼ばない (別途)
+                if (function_exists('adjustMappingData')) {
+                    @adjustMappingData($xml);
+                }
+            }
+        }
+
+        $before_bg = (string)$xml->head->game_backimage;
+        $xml->head->game_backimage     = $image_url;
+        $xml->head->game_backimagelist = $image_url;
+
+        $saved = saveRoomXmlFile($xml, $room_file, $actor_info['principal_id'], $actor_info['author_display_name'], 0);
+        $lock->unflock($room_dir);
+        if (!$saved) {
+            @unlink($filepath);
+            ai_gm_error(500, 'internal_error', 'Failed to save room data');
+        }
+
+        // 古いアップロード画像のガベージコレクション (既存 uploadbgi.php 準拠、100 件超えたら古いものから削除)
+        $uploads = glob($room_dir . 'uploadimage1*');
+        if (count($uploads) > 100) {
+            sort($uploads);
+            $to_del = array_slice($uploads, 0, count($uploads) - 100);
+            foreach ($to_del as $f) @unlink($f);
+        }
+
+        $event_seq = ai_gm_hook_event($room_id, 'board_background_changed', $actor_info['actor'], [
+            'image_file'    => $filename,
+            'image_url'     => $image_url,
+            'before_image'  => $before_bg,
+            'mime'          => $img['mime'],
+            'size'          => $img['size'],
+            'board_changed' => $board_changed,
+            'actor_mode'    => $actor_info['actor_mode'],
+        ]);
+
+        ai_gm_json_response(200, [
+            'image_file'    => $filename,
+            'image_url'     => $image_url,
+            'mime'          => $img['mime'],
+            'size'          => $img['size'],
+            'before_image'  => $before_bg,
+            'board_changed' => $board_changed,
+            'seq'           => $event_seq,
+        ]);
+    } catch (Exception $e) {
+        if (method_exists($lock, 'unflock')) {
+            $lock->unflock($room_dir);
+        }
+        throw $e;
+    }
+}
+
+// -----------------------------------------------------------------------------
 // GET /rooms/{room_id}/dice/{dice_id}
 // -----------------------------------------------------------------------------
 

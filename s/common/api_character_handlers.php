@@ -651,6 +651,166 @@ function ai_gm_handle_post_character_tag($room_id, $character_id) {
 }
 
 // -----------------------------------------------------------------------------
+// POST /rooms/{id}/characters/{char_id}/image
+//
+// キャラクターの顔画像 (char_image) を base64 でアップロードする。
+// 既存 exe/uploadcharimage.php の face リクエストに相当。
+//
+// body:
+//   image_base64: string (必須、data URL でも生 base64 でも可)
+//   mime: string (任意、'image/png' 等、省略時は data URL から推定 or 'image/png')
+//
+// 画像を保存して <char_image> を更新。
+// -----------------------------------------------------------------------------
+
+function ai_gm_decode_image_base64($body, $max_bytes) {
+    if (!isset($body['image_base64']) || !is_string($body['image_base64'])) {
+        ai_gm_error(400, 'validation_error', 'image_base64 is required (string)');
+    }
+    $b64 = $body['image_base64'];
+    $mime = isset($body['mime']) ? (string)$body['mime'] : null;
+
+    // data URL なら mime を取り出す
+    if (preg_match('#^data:([^;]+);base64,(.+)$#s', $b64, $m)) {
+        $mime = $m[1];
+        $b64 = $m[2];
+    }
+    $b64 = preg_replace('/\s+/', '', $b64);
+    if (!preg_match('#^[A-Za-z0-9+/]+={0,2}$#', $b64)) {
+        ai_gm_error(400, 'validation_error', 'image_base64 is not valid base64');
+    }
+    $raw = base64_decode($b64, true);
+    if ($raw === false || $raw === '') {
+        ai_gm_error(400, 'validation_error', 'image_base64 decode failed');
+    }
+    if (strlen($raw) > $max_bytes) {
+        ai_gm_error(413, 'payload_too_large',
+            "image too large (max $max_bytes bytes, got " . strlen($raw) . ')');
+    }
+
+    // 画像形式判定 (マジックバイト)
+    //   PNG: 89 50 4E 47 / JPEG: FF D8 FF / GIF: 47 49 46 38 / WebP: 52 49 46 46 ... 57 45 42 50
+    $detected_mime = null;
+    if (substr($raw, 0, 8) === "\x89PNG\r\n\x1a\n")       $detected_mime = 'image/png';
+    elseif (substr($raw, 0, 3) === "\xFF\xD8\xFF")         $detected_mime = 'image/jpeg';
+    elseif (substr($raw, 0, 4) === "GIF8")                 $detected_mime = 'image/gif';
+    elseif (substr($raw, 0, 4) === "RIFF" && substr($raw, 8, 4) === "WEBP") $detected_mime = 'image/webp';
+    else {
+        ai_gm_error(400, 'validation_error',
+            'image format not recognized (supported: PNG/JPEG/GIF/WebP)');
+    }
+    if ($mime !== null && $mime !== $detected_mime) {
+        // 宣言 mime と実体不一致 → 実体を信じる (情報付きで警告)
+        $mime = $detected_mime;
+    } elseif ($mime === null) {
+        $mime = $detected_mime;
+    }
+
+    // 拡張子
+    $ext_map = ['image/png' => 'png', 'image/jpeg' => 'jpg', 'image/gif' => 'gif', 'image/webp' => 'webp'];
+    $ext = $ext_map[$mime];
+
+    return ['raw' => $raw, 'mime' => $mime, 'ext' => $ext, 'size' => strlen($raw)];
+}
+
+function ai_gm_handle_post_character_image($room_id, $character_id) {
+    $auth = ai_gm_require_write_auth($room_id, 'POST', '/rooms/' . $room_id . '/characters/' . $character_id . '/image');
+    $idem_key = ai_gm_check_idempotency($room_id, 'POST', '/rooms/' . $room_id . '/characters/' . $character_id . '/image');
+
+    if (!preg_match('/^[a-zA-Z0-9]+$/', $character_id)) {
+        ai_gm_error(400, 'validation_error', 'Invalid character_id');
+    }
+
+    $raw = file_get_contents('php://input');
+    $body = json_decode($raw, true);
+    if (!is_array($body)) {
+        ai_gm_error(400, 'validation_error', 'Invalid JSON body');
+    }
+    $max_bytes = defined('UPLOAD_BI_LIMIT_SIZE') ? UPLOAD_BI_LIMIT_SIZE : 1048576;
+    $img = ai_gm_decode_image_base64($body, $max_bytes);
+
+    // キャラ特定 + 所有者チェック + キャラ XML 更新
+    [$owner_pid, $char_file, $char_dir, $lock, $cxml] = ai_gm_open_character_for_write($room_id, $character_id);
+    $actor_info = ai_gm_resolve_actor($auth, null);
+    if ($actor_info['actor_mode'] === 'pl_proxy' && $owner_pid !== $actor_info['principal_id']) {
+        $lock->unflock($char_dir);
+        ai_gm_error(403, 'forbidden_owner', 'pl_proxy can only modify own characters');
+    }
+
+    try {
+        // ファイル名: char_<char_id>_<timestamp>.<ext> (既存 createFileName とは別命名、
+        //   Platform API 独自でシンプルに。room_dir 直下に保存)
+        //   注: 既存 createFileName() は本体の命名規則があるが、ここでは衝突避けで独自
+        $room_dir_abs = DIR_ROOT . 'r/n/' . basename($room_id) . '/';
+        if (!is_dir($room_dir_abs)) {
+            $lock->unflock($char_dir);
+            ai_gm_error(404, 'not_found', 'Room directory not found');
+        }
+        $filename = 'char_img_' . $character_id . '_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $img['ext'];
+        $filepath = $room_dir_abs . $filename;
+
+        if (file_put_contents($filepath, $img['raw']) === false) {
+            $lock->unflock($char_dir);
+            ai_gm_error(500, 'internal_error', 'Failed to write image file');
+        }
+
+        // 旧画像の削除 (ゴミ残りを抑える、Best Effort)
+        $old_image = (string)$cxml->char_image;
+        if ($old_image !== '' && $old_image !== $filename) {
+            // 古い画像が同じ room_dir にあれば削除 (他ルームの画像や外部 URL はスキップ)
+            $old_path = $room_dir_abs . basename($old_image);
+            if (file_exists($old_path) && strpos($old_image, '/') === false && strpos($old_image, 'http') !== 0) {
+                @unlink($old_path);
+            }
+        }
+
+        // キャラ XML <char_image> 更新
+        $cxml->char_image = $filename;
+        $ok = $cxml->asXML($char_file);
+        $lock->unflock($char_dir);
+        if ($ok === false) {
+            @unlink($filepath);
+            ai_gm_error(500, 'internal_error', 'Failed to save character data');
+        }
+
+        // events.sqlite に character_image_uploaded
+        $event_seq = ai_gm_hook_event($room_id, 'character_image_uploaded', $actor_info['actor'], [
+            'character_id' => $character_id,
+            'image_file'   => $filename,
+            'mime'         => $img['mime'],
+            'size'         => $img['size'],
+            'before_image' => $old_image,
+            'actor_mode'   => $actor_info['actor_mode'],
+        ]);
+
+        $response = [
+            'character_id' => $character_id,
+            'image_file'   => $filename,
+            'image_url'    => 'r/n/' . basename($room_id) . '/' . $filename,  // ルーム相対 URL (クライアントは domain + / を付ける)
+            'mime'         => $img['mime'],
+            'size'         => $img['size'],
+            'before_image' => $old_image,
+            'seq'          => $event_seq,
+        ];
+        $response_json = json_encode($response, JSON_UNESCAPED_UNICODE);
+
+        ai_gm_store_idempotency($idem_key, 'POST',
+            '/rooms/' . $room_id . '/characters/' . $character_id . '/image',
+            $room_id, $response_json);
+
+        http_response_code(200);
+        header('Content-Type: application/json; charset=UTF-8');
+        echo $response_json;
+        exit;
+    } catch (Exception $e) {
+        if (method_exists($lock, 'unflock')) {
+            $lock->unflock($char_dir);
+        }
+        throw $e;
+    }
+}
+
+// -----------------------------------------------------------------------------
 // POST /rooms/{id}/characters/{char_id}/stand
 //
 // 立ち絵スロット (stand0 / stand1 / stand2 = 左 / 中 / 右) を切替・クリアする。
