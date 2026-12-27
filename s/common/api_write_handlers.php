@@ -697,23 +697,28 @@ function ai_gm_handle_post_counter($room_id, $character_id) {
             ai_gm_error(500, 'internal_error', 'Failed to load character data');
         }
 
-        // 現在値の取得: 組込みは char_* タグ、自由名は <tag> CSV から NAME|VALUE を検索
+        // 現在値の取得と更新は、組込みと自由名で経路が分かれる
+        //   組込み (HP/MHP/MP/MMP): character XML の char_hp 等の独立タグ (詳細 A/B/C とは独立した専用フィールド)
+        //   自由名 (STR/DEX 等): 詳細 A/B/C 内の [name:値] 記法が真の source of truth
+        //                        → POST /tags と同じフロー (詳細 → <tag> 再計算)
+        $occurrences_free = null;  // 自由名のときのみ使用
         if ($is_builtin) {
             $before_raw = (string)$cxml->{$builtin_tag};
-            $tag_entries = null;  // 自由名 CSV 操作しない
         } else {
-            // <tag> は 'NAME|VAL^NAME2|VAL2^...' の CSV
-            $tag_source = (string)$cxml->tag;
-            $tag_entries = [];  // array of [name, value] keyed by name
-            if ($tag_source !== '') {
-                foreach (explode('^', $tag_source) as $rec) {
-                    $parts = explode('|', $rec, 2);
-                    if (count($parts) === 2) {
-                        $tag_entries[$parts[0]] = $parts[1];
-                    }
-                }
+            // 自由名: 詳細 A/B/C を走査して [counter_name:値] を検索 (exact マッチ)
+            //   ai_gm_scan_tag_occurrences は api_character_handlers.php のヘルパ
+            if (!function_exists('ai_gm_scan_tag_occurrences')) {
+                require_once DIR_ROOT . 's/common/api_character_handlers.php';
             }
-            $before_raw = isset($tag_entries[$counter_name]) ? $tag_entries[$counter_name] : '';
+            $occurrences_free = ai_gm_scan_tag_occurrences($cxml, $counter_name, 'exact');
+            if (count($occurrences_free) > 1) {
+                $lock->unflock($char_dir);
+                ai_gm_error(409, 'tag_ambiguous',
+                    "custom counter '$counter_name' has multiple occurrences; use POST /tags with target to disambiguate",
+                    ['count' => count($occurrences_free)]
+                );
+            }
+            $before_raw = (count($occurrences_free) === 1) ? $occurrences_free[0]['value_raw'] : '';
         }
 
         $before_numeric = is_numeric($before_raw) ? (float)$before_raw : null;
@@ -748,16 +753,35 @@ function ai_gm_handle_post_counter($room_id, $character_id) {
         // 整数に丸める (既存 UI は整数前提)
         $after_int = (int)round($after_numeric);
 
-        // 保存: 組込みは char_* タグ、自由名は <tag> CSV を再構築
+        // 保存:
+        //   組込み: char_* タグ (単純書換)
+        //   自由名: 詳細 A/B/C の [name:値] を書換 or 詳細 A 末尾に新規追記
+        //           その後 <tag> CSV を全再計算 (POST /tags と同じ一方向フロー)
         if ($is_builtin) {
             $cxml->{$builtin_tag} = (string)$after_int;
         } else {
-            $tag_entries[$counter_name] = (string)$after_int;
-            $new_rec = [];
-            foreach ($tag_entries as $n => $v) {
-                $new_rec[] = $n . '|' . $v;
+            if (count($occurrences_free) === 1) {
+                // 既存を書換 (byte_offset で正確に置換)
+                $occ = $occurrences_free[0];
+                $actual = $occ['actual_name'];
+                $old_literal_len = strlen('[' . $actual . ':' . $occ['value_raw'] . ']');
+                $new_literal = '[' . $actual . ':' . (string)$after_int . ']';
+                $text = (string)$cxml->{$occ['field']};
+                $new_text = substr($text, 0, $occ['byte_offset']) . $new_literal . substr($text, $occ['byte_offset'] + $old_literal_len);
+                $cxml->{$occ['field']} = $new_text;
+            } else {
+                // 新規: detail_a 末尾に追記 (POST /tags op=add と同じ挙動)
+                $target_field = 'detail_a';
+                $new_literal = '[' . $counter_name . ':' . (string)$after_int . ']';
+                $text = (string)$cxml->{$target_field};
+                if ($text !== '' && !preg_match('/[\r\n]$/u', $text)) {
+                    $text .= "\n";
+                }
+                $text .= $new_literal;
+                $cxml->{$target_field} = $text;
             }
-            $cxml->tag = implode('^', $new_rec);
+            // <tag> CSV を全再計算 (詳細 → <tag> の一方向フロー)
+            ai_gm_recompute_tag_csv($cxml);
         }
 
         // 保存 (character XML は data.xml と別、classFileLock 下で write)
