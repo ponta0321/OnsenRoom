@@ -39,6 +39,7 @@ require_once __DIR__ . '/../../s/common/api_read_handlers.php';
 require_once __DIR__ . '/../../s/common/api_events.php';
 require_once __DIR__ . '/../../s/common/api_write_handlers.php';
 require_once __DIR__ . '/../../s/common/api_gm_store.php';
+require_once __DIR__ . '/../../s/common/api_character_handlers.php';
 require_once __DIR__ . '/../../s/common/ai_gm_event_hook.php';
 
 ai_gm_debug('request.enter', ['method' => $_SERVER['REQUEST_METHOD'] ?? '?', 'uri' => $_SERVER['REQUEST_URI'] ?? '?']);
@@ -127,6 +128,12 @@ try {
     }
     if (preg_match('#^/rooms/([^/]+)/characters/([^/]+)/counters$#', $path, $m) && $method === 'POST') {
         ai_gm_handle_post_counter($m[1], $m[2]);
+    }
+    if (preg_match('#^/rooms/([^/]+)/characters/([^/]+)/tags$#', $path, $m) && $method === 'POST') {
+        ai_gm_handle_post_character_tag($m[1], $m[2]);
+    }
+    if (preg_match('#^/rooms/([^/]+)/characters/([^/]+)/detail$#', $path, $m) && $method === 'PATCH') {
+        ai_gm_handle_patch_character_detail($m[1], $m[2]);
     }
     if (preg_match('#^/rooms/([^/]+)/room-config$#', $path, $m)) {
         if ($method === 'GET')   ai_gm_handle_get_room_config($m[1]);
