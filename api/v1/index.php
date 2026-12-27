@@ -118,6 +118,12 @@ try {
         if ($method === 'GET')  ai_gm_handle_get_messages($m[1]);
         if ($method === 'POST') ai_gm_handle_post_message($m[1]);
     }
+    if (preg_match('#^/rooms/([^/]+)/dice$#', $path, $m) && $method === 'POST') {
+        ai_gm_handle_post_dice($m[1]);
+    }
+    if (preg_match('#^/rooms/([^/]+)/dice/([^/]+)$#', $path, $m) && $method === 'GET') {
+        ai_gm_handle_get_dice($m[1], $m[2]);
+    }
     if (preg_match('#^/rooms/([^/]+)/characters$#', $path, $m) && $method === 'GET') {
         ai_gm_handle_list_characters($m[1]);
     }

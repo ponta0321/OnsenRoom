@@ -34,6 +34,25 @@ function ai_gm_require_write_auth($room_id, $method, $path) {
 }
 
 // -----------------------------------------------------------------------------
+// ルーム XML アクセスの共通ヘルパー (書込専用、レスポンスも返す)
+// -----------------------------------------------------------------------------
+
+function ai_gm_open_room_for_write($room_id) {
+    ai_gm_ensure_room_helpers();
+    $safe_room_id = basename($room_id);
+    if ($safe_room_id !== $room_id || !preg_match('/^[a-zA-Z0-9_-]+$/', $safe_room_id)) {
+        ai_gm_error(400, 'validation_error', 'Invalid room_id');
+    }
+    $room_dir  = DIR_ROOT . 'r/n/' . $safe_room_id . '/';
+    $room_file = $room_dir . 'data.xml';
+    $mirror    = $room_dir . 'data-mirror.xml';
+    if (!file_exists($room_file)) {
+        ai_gm_error(404, 'not_found', 'Room not found');
+    }
+    return [$safe_room_id, $room_dir, $room_file, $mirror];
+}
+
+// -----------------------------------------------------------------------------
 // POST /rooms/{room_id}/messages
 // -----------------------------------------------------------------------------
 
@@ -118,17 +137,7 @@ function ai_gm_handle_post_message($room_id) {
     }
 
     // ルーム XML 操作
-    ai_gm_ensure_room_helpers();
-    $safe_room_id = basename($room_id);
-    if ($safe_room_id !== $room_id || !preg_match('/^[a-zA-Z0-9_-]+$/', $safe_room_id)) {
-        ai_gm_error(400, 'validation_error', 'Invalid room_id');
-    }
-    $room_dir  = DIR_ROOT . 'r/n/' . $safe_room_id . '/';
-    $room_file = $room_dir . 'data.xml';
-    $mirror    = $room_dir . 'data-mirror.xml';
-    if (!file_exists($room_file)) {
-        ai_gm_error(404, 'not_found', 'Room not found');
-    }
+    [$safe_room_id, $room_dir, $room_file, $mirror] = ai_gm_open_room_for_write($room_id);
 
     $lock = new classFileLock($room_dir, $safe_room_id . '_lockfile', 5);
     if (!$lock->flock($room_dir)) {
@@ -200,4 +209,270 @@ function ai_gm_handle_post_message($room_id) {
         }
         throw $e;
     }
+}
+
+// -----------------------------------------------------------------------------
+// POST /rooms/{room_id}/dice
+//
+// 内部ダイス (nDm+修正 形式) のみ対応する MVP 実装。
+// BCDice 連携 (任意のシステム固有コマンド) は将来ステップで追加予定。
+//
+// command 例:
+//   "2d6"    → 2 個 6 面
+//   "3d10+5" → 3 個 10 面 + 5
+//   "1d100-2"
+//
+// character_id, system, secret, recipients はリクエストボディで指定可能。
+// 結果は history.sqlite の dice_results にも記録 (既存 diceroll.php と同等)、
+// events.sqlite には dice_rolled を INSERT。
+// -----------------------------------------------------------------------------
+
+/**
+ * nDm+c 形式の簡易パーサー。
+ * 戻り値: ['count'=>n, 'surface'=>m, 'modifier'=>c, 'modifier_op'=>'+'|'-'] または null
+ */
+function ai_gm_parse_dice_command($command) {
+    $command = trim($command);
+    if (!preg_match('/^(\d+)[dD](\d+)(?:\s*([\+\-])\s*(\d+))?$/', $command, $m)) {
+        return null;
+    }
+    return [
+        'count'    => (int)$m[1],
+        'surface'  => (int)$m[2],
+        'modifier_op' => isset($m[3]) ? $m[3] : null,
+        'modifier' => isset($m[4]) ? (int)$m[4] : 0,
+    ];
+}
+
+function ai_gm_handle_post_dice($room_id) {
+    $auth = ai_gm_require_write_auth($room_id, 'POST', '/rooms/' . $room_id . '/dice');
+    $idem_key = ai_gm_check_idempotency($room_id, 'POST', '/rooms/' . $room_id . '/dice');
+
+    $raw = file_get_contents('php://input');
+    $body = json_decode($raw, true);
+    if (!is_array($body)) {
+        ai_gm_error(400, 'validation_error', 'Invalid JSON body');
+    }
+
+    $command = isset($body['command']) ? (string)$body['command'] : '';
+    if ($command === '') {
+        ai_gm_error(400, 'validation_error', 'command is required');
+    }
+    if (mb_strlen($command) > 64) {
+        ai_gm_error(400, 'validation_error', 'command is too long (max 64 chars)');
+    }
+
+    $parsed = ai_gm_parse_dice_command($command);
+    if ($parsed === null) {
+        ai_gm_error(400, 'validation_error', 'Unsupported dice command (MVP supports nDm or nDm+c / nDm-c only)');
+    }
+    if ($parsed['count'] < 1 || $parsed['count'] > (defined('DICE_ROLL_LIMIT') ? DICE_ROLL_LIMIT : 100)) {
+        ai_gm_error(400, 'validation_error', 'dice count out of range');
+    }
+    if ($parsed['surface'] < 2 || $parsed['surface'] > (defined('DICE_SURFACE_LIMIT') ? DICE_SURFACE_LIMIT : 100)) {
+        ai_gm_error(400, 'validation_error', 'dice surface out of range');
+    }
+
+    $system = isset($body['system']) && $body['system'] !== null ? (string)$body['system'] : null;
+    if ($system !== null && !preg_match('/^[A-Za-z0-9_.-]{1,64}$/', $system)) {
+        ai_gm_error(400, 'validation_error', 'Invalid system identifier');
+    }
+
+    $character_id = isset($body['character_id']) && $body['character_id'] !== null
+        ? (string)$body['character_id']
+        : null;
+    if ($character_id !== null && !preg_match('/^[a-zA-Z0-9]+$/', $character_id)) {
+        ai_gm_error(400, 'validation_error', 'Invalid character_id');
+    }
+
+    $secret = isset($body['secret']) ? (bool)$body['secret'] : false;
+    $recipients = isset($body['recipients']) && is_array($body['recipients'])
+        ? array_values(array_filter($body['recipients'], 'is_string'))
+        : [];
+    foreach ($recipients as $r) {
+        if (!preg_match('/^[a-zA-Z0-9]+$/', $r)) {
+            ai_gm_error(400, 'validation_error', 'recipients must be alphanumeric participant ids');
+        }
+    }
+
+    // ダイス振り (rollDice は exefunction.php 内。事前にロード)
+    ai_gm_ensure_room_helpers();
+    $dice = [];
+    $sum = rollDice($parsed['count'], $parsed['surface'], $dice);
+    if ($sum === false) {
+        ai_gm_error(500, 'internal_error', 'rollDice returned false');
+    }
+    $rands = array_map(function ($d) { return (int)$d[1]; }, $dice);
+    $total = (int)$sum + ($parsed['modifier_op'] === '-' ? -$parsed['modifier'] : $parsed['modifier']);
+
+    // チャット整形
+    $author_display_name = isset($body['author_display_name']) && $body['author_display_name'] !== ''
+        ? (string)$body['author_display_name']
+        : 'GM';
+    $raw_text = $author_display_name . 'のロール(' . $command . ') → ' . $total . ' (' . implode(',', $rands) . ')';
+
+    // 秘匿マーカー
+    if ($secret) {
+        if (count($recipients) === 1) {
+            $comment = 'sd&' . $recipients[0] . ' ' . $raw_text;
+        } else {
+            // 複数宛先の secret dice は Phase 2.2 では未対応 (OpenAPI には配列定義あり、将来拡張)
+            ai_gm_error(400, 'validation_error', 'secret dice MVP supports exactly 1 recipient');
+        }
+    } else {
+        $comment = $raw_text;
+    }
+
+    [$safe_room_id, $room_dir, $room_file, $mirror] = ai_gm_open_room_for_write($room_id);
+
+    $lock = new classFileLock($room_dir, $safe_room_id . '_lockfile', 5);
+    if (!$lock->flock($room_dir)) {
+        ai_gm_error(503, 'lock_timeout', 'Failed to acquire room lock');
+    }
+
+    try {
+        $xml = autoloadXmlFile($room_file, $mirror);
+        if ($xml === false) {
+            $lock->unflock($room_dir);
+            ai_gm_error(500, 'internal_error', 'Failed to load room data');
+        }
+
+        $say_time = time();
+        $virtual_principal = 'ai_gm_' . substr($auth['token_id'], 0, 16);
+        $message_id = creatChatMsgId($virtual_principal, $say_time);
+        $dice_id    = 'd_' . bin2hex(random_bytes(8));
+
+        $BContent = $xml->body->addChild('content');
+        $BContent->addAttribute('id', $message_id);
+        $BContent->addChild('date', (string)$say_time);
+        $BContent->addChild('text', htmlentities($comment, ENT_XML1));
+        $BContent->addChild('chat_color', '#000000');
+        $BContent->addChild('author', htmlentities($author_display_name, ENT_XML1));
+        $BContent->addChild('ctyp', '1'); // システムメッセージ扱い
+
+        $saved = saveRoomXmlFile($xml, $room_file, $virtual_principal, $author_display_name, 0);
+        $lock->unflock($room_dir);
+        if (!$saved) {
+            ai_gm_error(500, 'internal_error', 'Failed to save room data');
+        }
+
+        // history.sqlite dice_results に記録 (既存 diceroll.php と同等)
+        try {
+            $history = ai_gm_room_db($room_id, 'history');
+            $ins = $history->prepare(
+                'INSERT INTO dice_results (dice_id, message_id, character_id, command, system, rands_json, total, success, secret, recipients, occurred_at, raw_text) '
+                . 'VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)'
+            );
+            $ins->execute([
+                $dice_id,
+                $message_id,
+                $character_id,
+                $command,
+                $system ?? 'onsen_internal',
+                json_encode($rands),
+                $total,
+                $secret ? 1 : 0,
+                $secret && !empty($recipients) ? json_encode($recipients) : null,
+                date('c'),
+                $raw_text,
+            ]);
+        } catch (Exception $e) {
+            error_log('[AI GM] dice_results insert failed: ' . $e->getMessage());
+            // history 保存失敗は致命ではない (events と XML には記録済み)
+        }
+
+        // events.sqlite に dice_rolled を INSERT
+        $event_seq = ai_gm_hook_event($room_id, 'dice_rolled', 'ai_gm:' . $auth['token_id'], [
+            'dice_id'      => $dice_id,
+            'message_id'   => $message_id,
+            'character_id' => $character_id,
+            'command'      => $command,
+            'system'       => $system ?? 'onsen_internal',
+            'rands'        => $rands,
+            'total'        => $total,
+            'success'      => null,
+            'secret'       => $secret,
+            'recipients'   => $recipients,
+            'raw_text'     => $raw_text,
+            'actor_mode'   => 'ai_gm',
+        ]);
+
+        $response = [
+            'dice_id'      => $dice_id,
+            'message_id'   => $message_id,
+            'command'      => $command,
+            'system'       => $system ?? 'onsen_internal',
+            'character_id' => $character_id,
+            'rands'        => $rands,
+            'total'        => $total,
+            'success'      => null,
+            'secret'       => $secret,
+            'recipients'   => $recipients,
+            'occurred_at'  => date('c', $say_time),
+            'raw_text'     => $raw_text,
+            'seq'          => $event_seq,
+        ];
+        $response_json = json_encode($response, JSON_UNESCAPED_UNICODE);
+
+        ai_gm_store_idempotency($idem_key, 'POST', '/rooms/' . $room_id . '/dice', $room_id, $response_json);
+
+        http_response_code(201);
+        header('Content-Type: application/json; charset=UTF-8');
+        echo $response_json;
+        exit;
+    } catch (Exception $e) {
+        if (method_exists($lock, 'unflock')) {
+            $lock->unflock($room_dir);
+        }
+        throw $e;
+    }
+}
+
+// -----------------------------------------------------------------------------
+// GET /rooms/{room_id}/dice/{dice_id}
+// -----------------------------------------------------------------------------
+
+function ai_gm_handle_get_dice($room_id, $dice_id) {
+    $auth = ai_gm_require_auth(['read']);
+    if ($auth['room_id'] !== $room_id) {
+        ai_gm_error(403, 'forbidden_scope', 'Token does not belong to this room');
+    }
+    ai_gm_check_rate_limit($room_id, 'read');
+
+    if (!preg_match('/^d_[a-f0-9]{1,32}$/', $dice_id)) {
+        ai_gm_error(400, 'validation_error', 'Invalid dice_id');
+    }
+
+    try {
+        $history = ai_gm_room_db($room_id, 'history');
+        $stmt = $history->prepare(
+            'SELECT dice_id, message_id, character_id, command, system, rands_json, total, success, secret, recipients, occurred_at, raw_text '
+            . 'FROM dice_results WHERE dice_id = ?'
+        );
+        $stmt->execute([$dice_id]);
+        $row = $stmt->fetch();
+        if (!$row) {
+            ai_gm_error(404, 'not_found', 'dice_id not found');
+        }
+    } catch (PDOException $e) {
+        error_log('[AI GM] get_dice query failed: ' . $e->getMessage());
+        ai_gm_error(500, 'internal_error', 'Database error');
+    }
+
+    $result = [
+        'dice_id'      => $row['dice_id'],
+        'message_id'   => $row['message_id'],
+        'command'      => $row['command'],
+        'system'       => $row['system'],
+        'character_id' => $row['character_id'],
+        'rands'        => $row['rands_json'] !== null ? json_decode($row['rands_json'], true) : [],
+        'total'        => $row['total'] !== null ? (int)$row['total'] : null,
+        'success'      => $row['success'],
+        'secret'       => (bool)$row['secret'],
+        'recipients'   => $row['recipients'] !== null ? json_decode($row['recipients'], true) : [],
+        'occurred_at'  => $row['occurred_at'],
+        'raw_text'     => $row['raw_text'],
+    ];
+
+    ai_gm_json_response(200, $result);
 }
