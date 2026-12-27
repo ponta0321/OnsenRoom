@@ -651,6 +651,265 @@ function ai_gm_handle_post_character_tag($room_id, $character_id) {
 }
 
 // -----------------------------------------------------------------------------
+// POST /rooms/{id}/characters/{char_id}/stand
+//
+// 立ち絵スロット (stand0 / stand1 / stand2 = 左 / 中 / 右) を切替・クリアする。
+// 既存 exe/putcomment.php の 358-402 行と同じ data.xml 操作を、発言を伴わずに
+// 行える AI GM 用エンドポイント。
+//
+// body:
+//   stand_pos: 0 | 1 | 2 (必須、スロット位置)
+//   clear: true    → スロットをクリア (enm='' / etm=now()、画像なし)
+//                    または
+//   stand_img: int → キャラ XML <stand_image> CSV の N 番目を選択
+//   say_man: string (任意) → 立ち絵に表示する名前 (省略時はキャラ名)
+// -----------------------------------------------------------------------------
+
+function ai_gm_handle_post_character_stand($room_id, $character_id) {
+    $auth = ai_gm_require_write_auth($room_id, 'POST', '/rooms/' . $room_id . '/characters/' . $character_id . '/stand');
+    $idem_key = ai_gm_check_idempotency($room_id, 'POST', '/rooms/' . $room_id . '/characters/' . $character_id . '/stand');
+
+    if (!preg_match('/^[a-zA-Z0-9]+$/', $character_id)) {
+        ai_gm_error(400, 'validation_error', 'Invalid character_id');
+    }
+
+    $raw = file_get_contents('php://input');
+    $body = json_decode($raw, true);
+    if (!is_array($body)) {
+        ai_gm_error(400, 'validation_error', 'Invalid JSON body');
+    }
+
+    // stand_pos: 0 | 1 | 2 (data.xml は stand0/stand1/stand2 の 3 スロット固定)
+    if (!isset($body['stand_pos']) || !is_int($body['stand_pos'])) {
+        ai_gm_error(400, 'validation_error', 'stand_pos (int 0-2) is required');
+    }
+    $stand_pos = (int)$body['stand_pos'];
+    if ($stand_pos < 0 || $stand_pos > 2) {
+        ai_gm_error(400, 'validation_error', 'stand_pos must be 0, 1, or 2');
+    }
+    $stand_tag_name = 'stand' . $stand_pos;
+
+    $clear = isset($body['clear']) ? (bool)$body['clear'] : false;
+    $stand_img = null;
+    if (!$clear) {
+        if (!isset($body['stand_img']) || !is_int($body['stand_img'])) {
+            ai_gm_error(400, 'validation_error', 'stand_img (int) is required when clear=false');
+        }
+        $stand_img = (int)$body['stand_img'];
+        if ($stand_img < 0) {
+            ai_gm_error(400, 'validation_error', 'stand_img must be >= 0');
+        }
+    }
+
+    // ルーム + キャラ XML を順にロック・読取
+    //   注意: キャラ XML は <stand_image> 参照 (本体由来 CSV) のみ、書換はしない。
+    //         ルーム data.xml の head->standX を書換するために room_dir のロックが必要。
+    ai_gm_ensure_room_helpers();
+    $safe_room_id = basename($room_id);
+    if ($safe_room_id !== $room_id || !preg_match('/^[a-zA-Z0-9_-]+$/', $safe_room_id)) {
+        ai_gm_error(400, 'validation_error', 'Invalid room_id');
+    }
+    $room_dir  = DIR_ROOT . 'r/n/' . $safe_room_id . '/';
+    $room_file = $room_dir . 'data.xml';
+    $mirror    = $room_dir . 'data-mirror.xml';
+    if (!file_exists($room_file)) {
+        ai_gm_error(404, 'not_found', 'Room not found');
+    }
+
+    // キャラ XML を所有者ディレクトリから探す (stand_image CSV 取得のため)
+    $owner_pid = null;
+    $char_file = null;
+    foreach (scandir($room_dir) as $d) {
+        if ($d === '.' || $d === '..') continue;
+        if (!preg_match('/^[a-zA-Z0-9]+$/', $d)) continue;
+        $cand = $room_dir . $d . '/' . $character_id . '.xml';
+        if (file_exists($cand)) {
+            $owner_pid = $d;
+            $char_file = $cand;
+            break;
+        }
+    }
+    if ($char_file === null) {
+        ai_gm_error(404, 'not_found', 'character not found');
+    }
+
+    // actor 解決 (pl_proxy で他人キャラ不可)
+    $actor_info = ai_gm_resolve_actor($auth, null);
+    if ($actor_info['actor_mode'] === 'pl_proxy' && $owner_pid !== $actor_info['principal_id']) {
+        ai_gm_error(403, 'forbidden_owner', 'pl_proxy can only modify own characters');
+    }
+
+    // キャラ XML から stand_image CSV / キャラ名を取得
+    $cxml = simplexml_load_file($char_file);
+    if ($cxml === false) {
+        ai_gm_error(500, 'internal_error', 'Failed to load character data');
+    }
+    $char_name = (string)$cxml->char_name;
+    $stand_image_csv = isset($cxml->stand_image) ? (string)$cxml->stand_image : '';
+
+    // 表示名 (say_man): 省略時はキャラ名、それもなければ 'GM'
+    $say_man = isset($body['say_man']) && $body['say_man'] !== ''
+        ? (string)$body['say_man']
+        : ($char_name !== '' ? $char_name : 'GM');
+    if (mb_strlen($say_man) > 40) {
+        ai_gm_error(400, 'validation_error', 'say_man too long (max 40 chars)');
+    }
+
+    // clear でない場合、stand_image CSV から stand_img 番目を取得
+    $image_src = null;   // ルーム内配置する画像のファイル名 (or 本体コピー対象のファイル名)
+    $width = null;
+    $height = null;
+    if (!$clear) {
+        if ($stand_image_csv === '') {
+            ai_gm_error(404, 'stand_list_empty',
+                "character has no stand_image entries",
+                ['character_id' => $character_id]
+            );
+        }
+        $records = explode('^', $stand_image_csv);
+        if (!isset($records[$stand_img])) {
+            ai_gm_error(404, 'stand_img_out_of_range',
+                "stand_img=$stand_img out of range",
+                ['count' => count($records)]
+            );
+        }
+        $columns = explode('|', $records[$stand_img]);
+        // 既存 putcomment.php と同じ: [0]=状態名, [1]=画像ファイル名, [2]=w, [3]=h
+        if (count($columns) < 4 || empty($columns[1]) || (int)$columns[2] <= 0 || (int)$columns[3] <= 0) {
+            ai_gm_error(422, 'stand_record_invalid',
+                "stand_image CSV record $stand_img is malformed",
+                ['record' => $records[$stand_img]]
+            );
+        }
+        $image_src = $columns[1];
+        $width = (int)$columns[2];
+        $height = (int)$columns[3];
+    }
+
+    // ルーム data.xml をロック + 操作
+    $lock = new classFileLock($room_dir, $safe_room_id . '_lockfile', 5);
+    if (!$lock->flock($room_dir)) {
+        ai_gm_error(503, 'lock_timeout', 'Failed to acquire room lock');
+    }
+
+    try {
+        $xml = autoloadXmlFile($room_file, $mirror);
+        if ($xml === false) {
+            $lock->unflock($room_dir);
+            ai_gm_error(500, 'internal_error', 'Failed to load room data');
+        }
+
+        $now = time();
+        $before_enm = isset($xml->head->{$stand_tag_name}) ? (string)$xml->head->{$stand_tag_name}->enm : null;
+        $before_img = isset($xml->head->{$stand_tag_name}) ? (string)$xml->head->{$stand_tag_name}->eimg : null;
+
+        if ($clear) {
+            // スロットをクリア (既存 UI の非表示判定: enm='' → opacity 0 or 非表示)
+            if (isset($xml->head->{$stand_tag_name})) {
+                $xml->head->{$stand_tag_name}->eimg = '';
+                $xml->head->{$stand_tag_name}->ew   = '0';
+                $xml->head->{$stand_tag_name}->eh   = '0';
+                $xml->head->{$stand_tag_name}->enm  = '';
+                $xml->head->{$stand_tag_name}->etm  = (string)$now;
+            } else {
+                $BStand = $xml->head->addChild($stand_tag_name);
+                $BStand->addChild('eimg', '');
+                $BStand->addChild('ew',   '0');
+                $BStand->addChild('eh',   '0');
+                $BStand->addChild('enm',  '');
+                $BStand->addChild('etm',  (string)$now);
+            }
+            $new_eimg = '';
+        } else {
+            // 画像を principal 単位でコピー (既存 putcomment.php 互換の命名)
+            //   AI GM (write) → principal = ai_gm_<token_id>
+            //   pl_proxy → principal = 本人の participant_id
+            $principal = $actor_info['principal_id'];
+            $base_image_path = $room_dir . $image_src;
+            $copy_image_name = 'char_' . $principal . '_' . basename($base_image_path);
+            if (!file_exists($room_dir . $copy_image_name)) {
+                if (!file_exists($base_image_path)) {
+                    $lock->unflock($room_dir);
+                    ai_gm_error(404, 'stand_image_file_missing',
+                        "stand image source file not found in room_dir",
+                        ['src' => $image_src]
+                    );
+                }
+                if (!@copy($base_image_path, $room_dir . $copy_image_name)) {
+                    $lock->unflock($room_dir);
+                    ai_gm_error(500, 'internal_error', 'Failed to copy stand image');
+                }
+            }
+
+            if (isset($xml->head->{$stand_tag_name})) {
+                $xml->head->{$stand_tag_name}->eimg = $copy_image_name;
+                $xml->head->{$stand_tag_name}->ew   = (string)$width;
+                $xml->head->{$stand_tag_name}->eh   = (string)$height;
+                $xml->head->{$stand_tag_name}->enm  = $say_man;
+                $xml->head->{$stand_tag_name}->etm  = (string)$now;
+            } else {
+                $BStand = $xml->head->addChild($stand_tag_name);
+                $BStand->addChild('eimg', $copy_image_name);
+                $BStand->addChild('ew',   (string)$width);
+                $BStand->addChild('eh',   (string)$height);
+                $BStand->addChild('enm',  htmlentities($say_man, ENT_XML1));
+                $BStand->addChild('etm',  (string)$now);
+            }
+            $new_eimg = $copy_image_name;
+        }
+
+        // 保存 (saveRoomXmlFile は秘匿分離を扱うので AI GM 有効ルームでも安全)
+        $saved = saveRoomXmlFile($xml, $room_file, $actor_info['principal_id'], $actor_info['author_display_name'], 0);
+        $lock->unflock($room_dir);
+        if (!$saved) {
+            ai_gm_error(500, 'internal_error', 'Failed to save room data');
+        }
+
+        // events.sqlite に stand_changed
+        $event_seq = ai_gm_hook_event($room_id, 'stand_changed', $actor_info['actor'], [
+            'character_id' => $character_id,
+            'stand_pos'    => $stand_pos,
+            'clear'        => $clear,
+            'stand_img'    => $stand_img,
+            'say_man'      => $clear ? null : $say_man,
+            'image_file'   => $new_eimg,
+            'width'        => $width,
+            'height'       => $height,
+            'before_enm'   => $before_enm,
+            'before_img'   => $before_img,
+            'actor_mode'   => $actor_info['actor_mode'],
+        ]);
+
+        $response = [
+            'stand_pos'    => $stand_pos,
+            'clear'        => $clear,
+            'stand_img'    => $stand_img,
+            'image_file'   => $new_eimg,
+            'say_man'      => $clear ? null : $say_man,
+            'width'        => $width,
+            'height'       => $height,
+            'etm'          => $now,
+            'seq'          => $event_seq,
+        ];
+        $response_json = json_encode($response, JSON_UNESCAPED_UNICODE);
+
+        ai_gm_store_idempotency($idem_key, 'POST',
+            '/rooms/' . $room_id . '/characters/' . $character_id . '/stand',
+            $room_id, $response_json);
+
+        http_response_code(200);
+        header('Content-Type: application/json; charset=UTF-8');
+        echo $response_json;
+        exit;
+    } catch (Exception $e) {
+        if (method_exists($lock, 'unflock')) {
+            $lock->unflock($room_dir);
+        }
+        throw $e;
+    }
+}
+
+// -----------------------------------------------------------------------------
 // PATCH /rooms/{id}/characters/{char_id}/detail
 //
 // Phase β: 詳細 A/B/C の自由テキストを部分更新。

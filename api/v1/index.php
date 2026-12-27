@@ -136,6 +136,9 @@ try {
     if (preg_match('#^/rooms/([^/]+)/characters/([^/]+)/detail$#', $path, $m) && $method === 'PATCH') {
         ai_gm_handle_patch_character_detail($m[1], $m[2]);
     }
+    if (preg_match('#^/rooms/([^/]+)/characters/([^/]+)/stand$#', $path, $m) && $method === 'POST') {
+        ai_gm_handle_post_character_stand($m[1], $m[2]);
+    }
     if (preg_match('#^/rooms/([^/]+)/room-config$#', $path, $m)) {
         if ($method === 'GET')   ai_gm_handle_get_room_config($m[1]);
         if ($method === 'PATCH') ai_gm_handle_patch_room_config($m[1]);
