@@ -1,0 +1,21 @@
+# AI GM 連携機能 — DB 配置ディレクトリの保護
+# 本ディレクトリには SQLite ファイル (トークン、GM 専用保管内容、監査ログ等)
+# が保存される。Web からの直接取得を拒否する。
+#
+# ドキュメントルート外に DB_ROOT を配置できる環境では、const_ai_gm.php で
+# DB_ROOT をオーバーライドすることを強く推奨。本 .htaccess は OSS デフォルト
+# 配置 (OSS ルート/data_private/) 利用時のフォールバック保護。
+
+# Apache 2.4+ (推奨、Rocky Linux 9 系はこちら)
+<IfModule mod_authz_core.c>
+    Require all denied
+</IfModule>
+
+# Apache 2.2 互換 (旧環境向け)
+<IfModule !mod_authz_core.c>
+    Order Deny,Allow
+    Deny from all
+</IfModule>
+
+# ディレクトリ一覧を無効化 (念のため)
+Options -Indexes

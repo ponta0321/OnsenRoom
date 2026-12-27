@@ -1,0 +1,140 @@
+<?php
+/*========================================================================
+AI GM API v1 エントリポイント
+
+nginx の location /api/v1/ { fastcgi_pass ... } 経由で全リクエストが
+本ファイルにルーティングされる。
+
+ルーティングは単純な正規表現マッチ (Phase 1 では最小限、エンドポイント
+数が増えたらルータクラスに格上げを検討)。
+
+参照設計書:
+  document/ai_gm_integration/01_architecture.md §3
+  document/ai_gm_integration/02_openapi.yaml
+========================================================================*/
+
+// 共通初期化 (既存ルームと同じ流れで const.php を通す)
+// DIR_ROOT, DB_ROOT, AI_GM_RUNTIME_ENABLED 等を定義
+require_once __DIR__ . '/../../s/common/const.php';
+
+// AI GM 機能が無効ならすべて 503
+if (!defined('AI_GM_RUNTIME_ENABLED') || !AI_GM_RUNTIME_ENABLED) {
+    http_response_code(503);
+    header('Content-Type: application/json; charset=UTF-8');
+    echo json_encode([
+        'code' => 'service_unavailable',
+        'message' => 'AI GM integration is not enabled on this server'
+    ]);
+    exit;
+}
+
+require_once __DIR__ . '/../../s/common/ai_gm_db.php';
+require_once __DIR__ . '/../../s/common/ai_gm_log.php';
+require_once __DIR__ . '/../../s/common/api_auth.php';
+require_once __DIR__ . '/../../s/common/api_middleware.php';
+require_once __DIR__ . '/../../s/common/api_host_auth.php';
+require_once __DIR__ . '/../../s/common/api_host_handlers.php';
+require_once __DIR__ . '/../../s/common/api_gm_status.php';
+require_once __DIR__ . '/../../s/common/api_read_handlers.php';
+require_once __DIR__ . '/../../s/common/api_events.php';
+
+ai_gm_debug('request.enter', ['method' => $_SERVER['REQUEST_METHOD'] ?? '?', 'uri' => $_SERVER['REQUEST_URI'] ?? '?']);
+
+// -----------------------------------------------------------------------------
+// リクエスト情報
+// -----------------------------------------------------------------------------
+
+$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+
+// REQUEST_URI からクエリを外し、/api/v1 以降だけを取り出す
+$uri = $_SERVER['REQUEST_URI'] ?? '/';
+$uri = strtok($uri, '?');
+$prefix = '/api/v1';
+$path = (strpos($uri, $prefix) === 0) ? substr($uri, strlen($prefix)) : $uri;
+if ($path === '' || $path === false) $path = '/';
+
+// -----------------------------------------------------------------------------
+// ルーティング (Phase 1 では ping と me-ping 的な最小限のみ、
+//                §1.15 以降で各 API を追加する)
+// -----------------------------------------------------------------------------
+
+try {
+    // ping (認証不要、サービス生存確認)
+    if ($method === 'GET' && $path === '/ping') {
+        ai_gm_json_response(200, [
+            'status' => 'ok',
+            'time' => date('c'),
+            'service' => 'onsenroom-ai-gm-api',
+            'version' => defined('APP_VERSION') ? APP_VERSION : null,
+        ]);
+    }
+
+    // authed-ping (認証テスト用、Bearer を要求。実装の疎通確認で使う。
+    // Phase 1 §1.15 以降で正式な GET /rooms/{id}/state 等に置き換わる予定)
+    if ($method === 'GET' && $path === '/authed-ping') {
+        $auth = ai_gm_require_auth(['read']);
+        ai_gm_json_response(200, [
+            'status' => 'ok',
+            'authenticated_as' => [
+                'token_id' => $auth['token_id'],
+                'room_id'  => $auth['room_id'],
+                'scopes'   => $auth['scopes'],
+            ],
+            'time' => date('c'),
+        ]);
+    }
+
+    // ----- ホスト専用 (Cookie 認証) -----
+    if (preg_match('#^/host/rooms/([^/]+)/enable-ai-gm$#', $path, $m) && $method === 'POST') {
+        ai_gm_handle_enable($m[1]);
+    }
+    if (preg_match('#^/host/rooms/([^/]+)/tokens$#', $path, $m)) {
+        if ($method === 'POST') ai_gm_handle_token_issue($m[1]);
+        if ($method === 'GET')  ai_gm_handle_token_list($m[1]);
+    }
+    if (preg_match('#^/host/rooms/([^/]+)/tokens/([^/]+)$#', $path, $m) && $method === 'DELETE') {
+        ai_gm_handle_token_revoke($m[1], $m[2]);
+    }
+    if (preg_match('#^/host/rooms/([^/]+)/gm-pause$#', $path, $m) && $method === 'POST') {
+        ai_gm_handle_gm_pause($m[1]);
+    }
+    if (preg_match('#^/host/rooms/([^/]+)/audit-log$#', $path, $m) && $method === 'GET') {
+        ai_gm_handle_audit_log($m[1]);
+    }
+
+    // ----- AI GM 状態 (Bearer 認証、一時停止ホワイトリスト対象) -----
+    if (preg_match('#^/rooms/([^/]+)/gm-status$#', $path, $m)) {
+        if ($method === 'GET')  ai_gm_handle_get_gm_status($m[1]);
+        if ($method === 'POST') ai_gm_handle_post_gm_status($m[1]);
+    }
+
+    // ----- 読取 API (Bearer read スコープ) -----
+    if (preg_match('#^/rooms/([^/]+)/state$#', $path, $m) && $method === 'GET') {
+        ai_gm_handle_get_state($m[1]);
+    }
+    if (preg_match('#^/rooms/([^/]+)/messages$#', $path, $m) && $method === 'GET') {
+        ai_gm_handle_get_messages($m[1]);
+    }
+    if (preg_match('#^/rooms/([^/]+)/characters$#', $path, $m) && $method === 'GET') {
+        ai_gm_handle_list_characters($m[1]);
+    }
+    if (preg_match('#^/rooms/([^/]+)/characters/([^/]+)$#', $path, $m) && $method === 'GET') {
+        ai_gm_handle_get_character($m[1], $m[2]);
+    }
+    if (preg_match('#^/rooms/([^/]+)/board$#', $path, $m) && $method === 'GET') {
+        ai_gm_handle_get_board($m[1]);
+    }
+    if (preg_match('#^/rooms/([^/]+)/events$#', $path, $m) && $method === 'GET') {
+        ai_gm_handle_get_events($m[1]);
+    }
+
+    // マッチしなければ 404
+    ai_gm_error(404, 'not_found', "Endpoint not found: $method $path");
+
+} catch (PDOException $e) {
+    error_log('[AI GM] PDO error on ' . $method . ' ' . $path . ': ' . $e->getMessage());
+    ai_gm_error(500, 'internal_error', 'Database error');
+} catch (Exception $e) {
+    error_log('[AI GM] error on ' . $method . ' ' . $path . ': ' . $e->getMessage());
+    ai_gm_error(500, 'internal_error', 'Unexpected error');
+}
