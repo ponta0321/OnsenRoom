@@ -29,10 +29,16 @@ if (!defined('AI_GM_RUNTIME_ENABLED') || !AI_GM_RUNTIME_ENABLED) {
 // -----------------------------------------------------------------------------
 
 function ai_gm_ensure_room_helpers() {
+    if (!function_exists('debug_trace_enter')) {
+        require_once DIR_ROOT . 's/common/core.php';
+    }
     if (!function_exists('autoloadXmlFile')) {
         require_once DIR_ROOT . 's/common/basicfunction.php';
         require_once DIR_ROOT . 's/common/function.php';
         require_once DIR_ROOT . 's/common/exefunction.php';
+    }
+    if (!class_exists('classFileLock', false)) {
+        require_once DIR_ROOT . 's/common/class.php';
     }
 }
 

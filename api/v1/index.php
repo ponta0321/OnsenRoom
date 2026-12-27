@@ -37,6 +37,8 @@ require_once __DIR__ . '/../../s/common/api_host_handlers.php';
 require_once __DIR__ . '/../../s/common/api_gm_status.php';
 require_once __DIR__ . '/../../s/common/api_read_handlers.php';
 require_once __DIR__ . '/../../s/common/api_events.php';
+require_once __DIR__ . '/../../s/common/api_write_handlers.php';
+require_once __DIR__ . '/../../s/common/ai_gm_event_hook.php';
 
 ai_gm_debug('request.enter', ['method' => $_SERVER['REQUEST_METHOD'] ?? '?', 'uri' => $_SERVER['REQUEST_URI'] ?? '?']);
 
@@ -112,8 +114,9 @@ try {
     if (preg_match('#^/rooms/([^/]+)/state$#', $path, $m) && $method === 'GET') {
         ai_gm_handle_get_state($m[1]);
     }
-    if (preg_match('#^/rooms/([^/]+)/messages$#', $path, $m) && $method === 'GET') {
-        ai_gm_handle_get_messages($m[1]);
+    if (preg_match('#^/rooms/([^/]+)/messages$#', $path, $m)) {
+        if ($method === 'GET')  ai_gm_handle_get_messages($m[1]);
+        if ($method === 'POST') ai_gm_handle_post_message($m[1]);
     }
     if (preg_match('#^/rooms/([^/]+)/characters$#', $path, $m) && $method === 'GET') {
         ai_gm_handle_list_characters($m[1]);
