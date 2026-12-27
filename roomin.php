@@ -1,4 +1,4 @@
-<?php 
+<?php
 header('Cache-Control: no-store, no-cache, must-revalidate');
 header('Cache-Control: post-check=0, pre-check=0',false);
 header('Pragma: no-cache');
@@ -8,6 +8,21 @@ session_start();
 require('./s/common/core.php');
 require(DIR_ROOT.'s/common/function.php');
 require(DIR_ROOT.'s/common/exefunction.php');
+// AI GM 連携: 恒久デバッグログ (AI_GM_DEBUG_LOG=true 時のみ出力)
+if (file_exists(DIR_ROOT.'s/common/ai_gm_log.php')) {
+    require_once DIR_ROOT.'s/common/ai_gm_log.php';
+    if (function_exists('ai_gm_debug')) {
+        ai_gm_debug('roomin.enter', array(
+            'GET' => $_GET,
+            'POST_keys' => array_keys($_POST),
+            'has_room_name_POST' => isset($_POST['room_name']),
+            'has_rn_GET' => isset($_GET['rn']),
+            'SESSION_keys' => array_keys($_SESSION ?: array()),
+            'REFERER' => $_SERVER['HTTP_REFERER'] ?? null,
+            'REMOTE_ADDR' => $_SERVER['REMOTE_ADDR'] ?? null,
+        ));
+    }
+}
 function checkAvailablePassString($pass_string,$pass_min_lenght=0,$pass_man_lenght=100){
 	if(preg_match('/^[0-9a-zA-Z]+$/',$pass_string)){
 		$pass_lenght=mb_strlen($pass_string);
@@ -37,7 +52,11 @@ if(!empty($_GET['tk'])){
 }
 if($login_flag===true){
 	if(checkAvailablePassString($principal_id)===false){
-		header('Location: '.$lobby_url.'roomout.php?err=2') ;
+		if (function_exists('ai_gm_warn')) {
+			ai_gm_warn('roomin.err2', array('principal_id' => $principal_id, 'lobby_url_defined' => isset($lobby_url)));
+		}
+		$err_lobby = isset($lobby_url) ? $lobby_url : URL_ROOT;
+		header('Location: '.$err_lobby.'roomout.php?err=2') ;
 		exit;
 	}
 }
@@ -66,22 +85,42 @@ if(!empty($_GET['rn'])){
 }elseif(!empty($_POST['room_name'])){
 	$room_name=basename($_POST['room_name']);
 }else{
+	if (function_exists('ai_gm_warn')) {
+		ai_gm_warn('roomin.err4', array(
+			'reason' => 'rn empty',
+			'GET' => $_GET,
+			'POST_keys' => array_keys($_POST),
+			'REFERER' => $_SERVER['HTTP_REFERER'] ?? null,
+		));
+	}
 	header('Location: '.$lobby_url.'roomout.php?err=4') ;
 	exit;
+}
+if (function_exists('ai_gm_debug')) {
+	ai_gm_debug('roomin.room_resolved', array('room_name' => $room_name, 'source' => isset($_GET['rn']) ? 'GET' : 'POST'));
 }
 $room_dir=DIR_ROOT.'r/n/'.$room_name.'/';
 $room_file=$room_dir.'data.xml';
 $room_mirror_file=$room_dir.'data-mirror.xml';
 if(!file_exists($room_file)){
+	if (function_exists('ai_gm_warn')) {
+		ai_gm_warn('roomin.err1', array('room_file' => $room_file, 'room_dir' => $room_dir));
+	}
 	header('Location: '.$lobby_url.'roomout.php?err=1') ;
 	exit;
 }
 if(!checkPlayerCapacity($serv_delay_facter)){
+	if (function_exists('ai_gm_warn')) {
+		ai_gm_warn('roomin.err9', array('serv_delay_facter' => $serv_delay_facter ?? null));
+	}
 	header('Location: '.$lobby_url.'roomout.php?err=9') ;
 	exit;
 }
 $load_avg=checkLoadAvg(CPU_CORE);
 if($load_avg[0]>ALLOWABLE_LOAD_LIMIT){
+	if (function_exists('ai_gm_warn')) {
+		ai_gm_warn('roomin.err10', array('load_avg' => $load_avg, 'limit' => ALLOWABLE_LOAD_LIMIT));
+	}
 	header('Location: '.$lobby_url.'roomout.php?err=10') ;
 	exit;
 }
@@ -97,9 +136,15 @@ if($observer_flag!=1){
 $exfilelock=new classFileLock($room_dir,$room_name.'_lockfile',5);
 if($exfilelock->flock($room_dir)){
 	if(($xml=autoloadXmlFile($room_file,$room_mirror_file))===false){
+		if (function_exists('ai_gm_warn')) {
+			ai_gm_warn('roomin.err8a', array('reason' => 'autoloadXmlFile failed', 'room_file' => $room_file));
+		}
 		$exfilelock->unflock($room_dir);
 		header('Location: '.$lobby_url.'roomout.php?err=8') ;
 		exit;
+	}
+	if (function_exists('ai_gm_debug')) {
+		ai_gm_debug('roomin.xml_loaded', array('tour' => isset($xml->head->tour) ? (int)$xml->head->tour : null, 'password_set' => isset($xml->head->password) && (string)$xml->head->password !== ''));
 	}
 	// ルームデータ補完
 	complementRoomData($xml);
@@ -110,6 +155,9 @@ if($exfilelock->flock($room_dir)){
 		@include(DIR_ROOT.'s/common/kousiki.php');
 	}
 	if(((int)$xml->head->tour==1)&&($observer_flag==1)){
+		if (function_exists('ai_gm_warn')) {
+			ai_gm_warn('roomin.err6', array('reason' => 'observer forbidden in tour room'));
+		}
 		$exfilelock->unflock($room_dir);
 		header('Location: '.$lobby_url.'roomout.php?err=6') ;
 		exit;
@@ -120,6 +168,9 @@ if($exfilelock->flock($room_dir)){
 		$playerid_for_count=$principal_id;
 	}else{
 		if($observer_flag!=1){
+			if (function_exists('ai_gm_warn')) {
+				ai_gm_warn('roomin.err2b', array('reason' => 'empty principal and not observer'));
+			}
 			$exfilelock->unflock($room_dir);
 			header('Location: '.$lobby_url.'roomout.php?err=2') ;
 			exit;
@@ -137,6 +188,15 @@ if($exfilelock->flock($room_dir)){
 		$room_pass=$_POST['room_pass'];
 	}
 	if(($xml->head->password!=$room_pass)&&($observer_flag!=1)){
+		if (function_exists('ai_gm_warn')) {
+			ai_gm_warn('roomin.err3', array(
+				'reason' => 'password mismatch',
+				'xml_pass_len' => strlen((string)$xml->head->password),
+				'posted_pass_len' => strlen((string)$room_pass),
+				'xml_pass_empty' => (string)$xml->head->password === '',
+				'posted_pass_empty' => (string)$room_pass === '',
+			));
+		}
 		$exfilelock->unflock($room_dir);
 		header('Location: '.$lobby_url.'roomout.php?err=3') ;
 		exit;
@@ -157,7 +217,18 @@ if($exfilelock->flock($room_dir)){
 	if(saveRoomXmlFile($xml,$room_file,$playerid_for_count,$nick_name,$observer_flag)){
 		// phpログ保存
 		@include(DIR_ROOT.'s/common/exewritelog.php');
+		// AI GM 連携: participant_joined イベント (AI GM 有効ルームのみ)
+		require_once DIR_ROOT.'s/common/ai_gm_event_hook.php';
+		ai_gm_hook_event($room_name, 'participant_joined', 'user:'.$principal_id, array(
+			'participant_id' => $principal_id,
+			'nick_name'      => $nick_name,
+			'role'           => $observer_flag==1 ? 'observer' : 'player',
+			'actor_mode'     => 'human',
+		));
 	}else{
+		if (function_exists('ai_gm_warn')) {
+			ai_gm_warn('roomin.err8b', array('reason' => 'saveRoomXmlFile failed', 'room_file' => $room_file));
+		}
 		$exfilelock->unflock($room_dir);
 		header('Location: '.$lobby_url.'roomout.php?err=8') ;
 		exit;
@@ -166,9 +237,15 @@ if($exfilelock->flock($room_dir)){
 	$room_list=new classRoomList;
 	$room_list->update($room_name,(string)$xml->head->login_players,(string)$xml->head->game_dicebot);
 }else{
+	if (function_exists('ai_gm_warn')) {
+		ai_gm_warn('roomin.err8c', array('reason' => 'flock failed', 'room_dir' => $room_dir));
+	}
 	$exfilelock->unflock($room_dir);
 	header('Location: '.$lobby_url.'roomout.php?err=8') ;
 	exit;
+}
+if (function_exists('ai_gm_debug')) {
+	ai_gm_debug('roomin.before_session_save', array('room_name' => $room_name, 'principal_id' => $principal_id, 'nick_name' => $nick_name, 'room_type' => $room_type));
 }
 $exfilelock->unflock($room_dir);
 
@@ -179,6 +256,14 @@ $_SESSION['principal_id']=$principal_id;
 $_SESSION['lobby_url']=$lobby_url;
 $_SESSION['nick_name']=$nick_name;
 $_SESSION['observer_flag']=$observer_flag;
+if (function_exists('ai_gm_debug')) {
+	ai_gm_debug('roomin.redirect', array(
+		'to' => $room_type=='sp' ? URL_ROOT.'room-sp.php' : URL_ROOT.'room.php',
+		'session_id' => session_id(),
+		'session_name' => session_name(),
+		'SESSION_keys' => array_keys($_SESSION),
+	));
+}
 if($room_type=='sp'){
 	header('Location: '.URL_ROOT.'room-sp.php');
 }else{

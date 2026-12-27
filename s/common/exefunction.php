@@ -1414,9 +1414,62 @@ v1.00
         $nodeCharacter->addChild('participant_ut',$now_time);
         debug_trace_enter('saveRoomXmlFile.added',array('principal'=>$principal,'nick_name'=>$nick_name));
     }
-    $ret=$obj_room->asXML($room_file);
+    // AI GM 連携: 有効ルームなら秘匿本文・パスワードを data.xml から除外する
+    // (Q-006 核心要件、Phase 1 §1.10)
+    // room_file のパスから room_id を取り出し、meta.sqlite で確認
+    $ai_gm_room_id = basename(dirname($room_file));
+    if (file_exists(DIR_ROOT.'s/common/ai_gm_room_auth.php')) {
+        require_once DIR_ROOT.'s/common/ai_gm_room_auth.php';
+    }
+    if (function_exists('ai_gm_is_room_enabled') && ai_gm_is_room_enabled($ai_gm_room_id)) {
+        $obj_for_save = clone $obj_room;
+        $obj_for_save = ai_gm_sanitize_room_xml_for_disk($obj_for_save, dirname($room_file).'/');
+        $ret = $obj_for_save->asXML($room_file);
+    } else {
+        $ret = $obj_room->asXML($room_file);
+    }
     debug_trace_exit(__FUNCTION__,$ret);
     return $ret;
+}
+
+/**
+ * AI GM 有効ルームの data.xml 書込前サニタイズ。
+ * - <head><password> を空化 (実値は room_auth.php に移送)
+ * - 秘匿本文 (pd&/sd&/@) の本文を削除、プレフィックス + 所有者 ID のみ残す
+ *   (削除された本文は secret_comment_list.php に既に保存されている前提、
+ *    exewritelog.php が自動的に書込済み)
+ *
+ * SimpleXMLElement はコピー時に参照共有する部分があるが、
+ * 本関数では head->password / content->text の値書き換えのみなので安全。
+ *
+ * @param SimpleXMLElement $xml
+ * @param string $room_dir  末尾スラッシュ付き
+ * @return SimpleXMLElement
+ */
+function ai_gm_sanitize_room_xml_for_disk($xml, $room_dir) {
+    // パスワード分離: data.xml からは空に、room_auth.php に実値を移送
+    if (isset($xml->head->password)) {
+        $password_raw = (string)$xml->head->password;
+        if ($password_raw !== '') {
+            if (function_exists('ai_gm_room_auth_save_password')) {
+                ai_gm_room_auth_save_password($room_dir, $password_raw);
+            }
+            $xml->head->password = '';
+        }
+    }
+    // 秘匿本文の除去: <content><text> が pd&id / sd&id / @send&recv 形式なら
+    // プレフィックス部分のみ残す (本文は secret_comment_list.php に既に保存済み)
+    if (isset($xml->body->content)) {
+        foreach ($xml->body->content as $content) {
+            $text = (string)$content->text;
+            if (preg_match('/^(pd|sd)&([a-zA-Z0-9]+) /', $text, $m)) {
+                $content->text = $m[1] . '&' . $m[2] . ' ';
+            } elseif (preg_match('/^@([a-zA-Z0-9]+)&([a-zA-Z0-9]+) /', $text, $m)) {
+                $content->text = '@' . $m[1] . '&' . $m[2] . ' ';
+            }
+        }
+    }
+    return $xml;
 }
 function initMappingData($borad_width=17,$borad_height=20){
 /*-------------------------------------------------------------------

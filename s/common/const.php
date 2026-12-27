@@ -39,3 +39,9 @@
   define('LOBBY_URL_ROOT',LOBBY_TRANSFER_PROTOCOL.'//'.LOBBY_DOMAIN.'/'); // ルームに入るための入り口となるサイトのURL（https:なども含む）を入力する 変更しない場合は https://trpgsession.com/
   define('LOBBY_URL_SP_ROOT',LOBBY_URL_ROOT.'sp/'); // スマホ版TRPGオンラインセッションSNSサーバー
   define('URL_DEFAULT_MAPCHIP',URL_ROOT.'images/mapchip/mc_1.png'); // デフォルト・マップチップ
+
+/* AI GM 連携機能 (設計書: document/ai_gm_integration/)
+   OSS デフォルトは機能オフ。自鯖で有効化する場合は本ファイルではなく
+   const_ai_gm.php を改変するか、公式専用設定の const_ai_gm.php で上書きする */
+  require_once __DIR__ . '/const_ai_gm.php';
+  require_once __DIR__ . '/ai_gm_init.php';

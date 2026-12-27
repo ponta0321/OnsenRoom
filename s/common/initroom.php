@@ -8,6 +8,19 @@ session_start();
 require('core.php');
 require('function.php');
 require('exefunction.php');
+if (file_exists(DIR_ROOT.'s/common/ai_gm_log.php')) {
+	require_once DIR_ROOT.'s/common/ai_gm_log.php';
+	if (function_exists('ai_gm_debug')) {
+		ai_gm_debug('initroom.enter', array(
+			'script' => basename($_SERVER['SCRIPT_NAME'] ?? ''),
+			'POST_keys' => array_keys($_POST),
+			'SESSION_keys' => array_keys($_SESSION ?: array()),
+			'has_room_name_SESSION' => isset($_SESSION['room_name']),
+			'has_room_file_POST' => isset($_POST['room_file']),
+			'REFERER' => $_SERVER['HTTP_REFERER'] ?? null,
+		));
+	}
+}
 // ゲームタイプリストの読み込み
 $global_trpg_name=array();
 if(file_exists(DIR_ROOT.'s/list/trpg_sys_list.php')) @include(DIR_ROOT.'s/list/trpg_sys_list.php');
@@ -29,8 +42,22 @@ if(isset($_POST['room_file'])){
 }elseif(isset($_SESSION['room_name'])){
 	$base_room_file=basename($_SESSION['room_name']);
 }else{
+	if (function_exists('ai_gm_warn')) {
+		ai_gm_warn('initroom.err4', array(
+			'reason' => 'no room_file POST and no room_name SESSION',
+			'POST_keys' => array_keys($_POST),
+			'SESSION_keys' => array_keys($_SESSION ?: array()),
+			'session_id' => session_id(),
+			'session_name' => session_name(),
+			'cookie_keys' => array_keys($_COOKIE),
+			'REFERER' => $_SERVER['HTTP_REFERER'] ?? null,
+		));
+	}
 	header('Location: '.$lobby_url.'roomout.php?err=4') ;
 	exit;
+}
+if (function_exists('ai_gm_debug')) {
+	ai_gm_debug('initroom.room_file_resolved', array('base_room_file' => $base_room_file, 'source' => isset($_POST['room_file']) ? 'POST' : 'SESSION'));
 }
 // ルームファイル存在チェック
 $room_dir=DIR_ROOT.'r/n/'.$base_room_file.'/';
@@ -82,7 +109,17 @@ if(isset($_POST['room_pass'])){
 }
 // ルームファイルのロード
 $xml=autoloadXmlFile($room_file,$room_mirror_file);
-if(($xml->head->password!=$room_pass)&&($observer_flag!=1)){
+// AI GM 有効ルームでは data.xml の password は空化されており、
+// 実パスワードは r/n/<room_id>/room_auth.php に分離されている
+$ai_gm_expected_password = (string)$xml->head->password;
+require_once DIR_ROOT.'s/common/ai_gm_room_auth.php';
+if(ai_gm_is_room_enabled($base_room_file)){
+	$stored = ai_gm_room_auth_load_password($room_dir);
+	if ($stored !== null) {
+		$ai_gm_expected_password = $stored;
+	}
+}
+if(($ai_gm_expected_password!=$room_pass)&&($observer_flag!=1)){
 	header('Location: '.$lobby_url.'roomout.php?err=3') ;
 	exit;
 }
@@ -286,4 +323,6 @@ const CONST_PRINCIPAL_ID='<?=$principal_id;?>'; // プレイヤーID
 const CONST_NICKNAME='<?=$nick_name;?>'; // プレイヤーニックネーム
 const CONST_ROOM_TYPE='<?=$room_type;?>'; // ルームタイプ
 const CONST_VOICE_CODE='<?=$voice_invite_code;?>'; // ボイスコード
+const CONST_ROOM_CREATOR='<?=addslashes((string)$xml->head->creator);?>'; // ルーム作成者 (ホスト判定用)
+window.ROOM_AI_GM_ENABLED = <?= (function_exists('ai_gm_is_room_enabled') && ai_gm_is_room_enabled($base_room_file)) ? 'true' : 'false' ?>; // AI GM 有効フラグ
 </script>
