@@ -244,6 +244,73 @@ function ai_gm_parse_dice_command($command) {
     ];
 }
 
+/**
+ * BCDice API v2 の rands 配列 ([{sides, value}, ...]) を [1,2,3,...] にフラット化。
+ */
+function ai_gm_flatten_bcdice_rands(array $bcdice_rands) {
+    $flat = [];
+    foreach ($bcdice_rands as $r) {
+        if (isset($r['value'])) {
+            if (is_array($r['value'])) {
+                $flat = array_merge($flat, ai_gm_flatten_bcdice_rands($r['value']));
+            } else {
+                $flat[] = (int)$r['value'];
+            }
+        }
+    }
+    return $flat;
+}
+
+/**
+ * BCDice API v2 の応答から OpenAPI 的な success enum を抽出。
+ */
+function ai_gm_bcdice_success_enum(array $bcdice_resp) {
+    if (!empty($bcdice_resp['critical'])) return 'critical';
+    if (!empty($bcdice_resp['fumble']))   return 'fumble';
+    if (!empty($bcdice_resp['success']))  return 'success';
+    if (!empty($bcdice_resp['failure']))  return 'failure';
+    return null;
+}
+
+/**
+ * BCDice API v2 を叩いて結果を返す。
+ * 戻り値: ['ok'=>bool, 'rands'=>int[], 'total'=>int|null, 'success'=>string|null, 'raw_text'=>string]
+ *   ok=false 時は 'error' に理由。
+ */
+function ai_gm_call_bcdice($system, $command) {
+    if (!defined('BAC_ENDPOINT') || BAC_ENDPOINT === '') {
+        return ['ok' => false, 'error' => 'bcdice_endpoint_not_configured'];
+    }
+    if (!class_exists('classBCDiceAPIv2', false)) {
+        $cls_file = DIR_ROOT . 's/common/bcdiceapiv2class.php';
+        if (!file_exists($cls_file)) {
+            return ['ok' => false, 'error' => 'bcdice_class_not_available'];
+        }
+        require_once $cls_file;
+    }
+    $resp = classBCDiceAPIv2::diceRoll(BAC_ENDPOINT, $system, $command);
+    if (!is_array($resp)) {
+        return ['ok' => false, 'error' => 'bcdice_unreachable'];
+    }
+    if (empty($resp['ok'])) {
+        // BCDice がコマンドを認識しなかった等
+        return ['ok' => false, 'error' => 'bcdice_command_rejected',
+                'raw_text' => isset($resp['text']) ? (string)$resp['text'] : null];
+    }
+    $rands = isset($resp['rands']) && is_array($resp['rands'])
+        ? ai_gm_flatten_bcdice_rands($resp['rands'])
+        : [];
+    // total は BCDice では明示されないので rands の合計で代替 (BCDice のシステム計算は text にのみ含まれる)
+    // 非数値ロールもあるので「合計 null」にできるが、ここは単純合計で埋めておく
+    return [
+        'ok'       => true,
+        'rands'    => $rands,
+        'total'    => empty($rands) ? null : array_sum($rands),
+        'success'  => ai_gm_bcdice_success_enum($resp),
+        'raw_text' => isset($resp['text']) ? (string)$resp['text'] : '',
+    ];
+}
+
 function ai_gm_handle_post_dice($room_id) {
     $auth = ai_gm_require_write_auth($room_id, 'POST', '/rooms/' . $room_id . '/dice');
     $idem_key = ai_gm_check_idempotency($room_id, 'POST', '/rooms/' . $room_id . '/dice');
@@ -258,19 +325,8 @@ function ai_gm_handle_post_dice($room_id) {
     if ($command === '') {
         ai_gm_error(400, 'validation_error', 'command is required');
     }
-    if (mb_strlen($command) > 64) {
-        ai_gm_error(400, 'validation_error', 'command is too long (max 64 chars)');
-    }
-
-    $parsed = ai_gm_parse_dice_command($command);
-    if ($parsed === null) {
-        ai_gm_error(400, 'validation_error', 'Unsupported dice command (MVP supports nDm or nDm+c / nDm-c only)');
-    }
-    if ($parsed['count'] < 1 || $parsed['count'] > (defined('DICE_ROLL_LIMIT') ? DICE_ROLL_LIMIT : 100)) {
-        ai_gm_error(400, 'validation_error', 'dice count out of range');
-    }
-    if ($parsed['surface'] < 2 || $parsed['surface'] > (defined('DICE_SURFACE_LIMIT') ? DICE_SURFACE_LIMIT : 100)) {
-        ai_gm_error(400, 'validation_error', 'dice surface out of range');
+    if (mb_strlen($command) > 200) {
+        ai_gm_error(400, 'validation_error', 'command is too long (max 200 chars)');
     }
 
     $system = isset($body['system']) && $body['system'] !== null ? (string)$body['system'] : null;
@@ -295,21 +351,56 @@ function ai_gm_handle_post_dice($room_id) {
         }
     }
 
-    // ダイス振り (rollDice は exefunction.php 内。事前にロード)
+    // ダイス実行: system が null / onsen_internal なら内部 rollDice、それ以外は BCDice
     ai_gm_ensure_room_helpers();
-    $dice = [];
-    $sum = rollDice($parsed['count'], $parsed['surface'], $dice);
-    if ($sum === false) {
-        ai_gm_error(500, 'internal_error', 'rollDice returned false');
-    }
-    $rands = array_map(function ($d) { return (int)$d[1]; }, $dice);
-    $total = (int)$sum + ($parsed['modifier_op'] === '-' ? -$parsed['modifier'] : $parsed['modifier']);
-
-    // チャット整形
+    $use_bcdice = ($system !== null && $system !== 'onsen_internal' && $system !== '');
     $author_display_name = isset($body['author_display_name']) && $body['author_display_name'] !== ''
         ? (string)$body['author_display_name']
         : 'GM';
-    $raw_text = $author_display_name . 'のロール(' . $command . ') → ' . $total . ' (' . implode(',', $rands) . ')';
+
+    if ($use_bcdice) {
+        $bc = ai_gm_call_bcdice($system, $command);
+        if (!$bc['ok']) {
+            // 設定・クラス欠如は 503、その他 (unreachable, command_rejected 等) は 400 として扱う
+            // (BCDice サーバが 500 で invalid command を返すケースも unreachable に合流するため、
+            //  実運用上は「コマンド不正」として扱うのが妥当)
+            $is_config_error = in_array($bc['error'], ['bcdice_endpoint_not_configured', 'bcdice_class_not_available'], true);
+            $http = $is_config_error ? 503 : 400;
+            $code = $is_config_error ? 'bcdice_unavailable' : 'validation_error';
+            ai_gm_error($http, $code,
+                'BCDice failed: ' . $bc['error'],
+                isset($bc['raw_text']) ? ['bcdice_text' => $bc['raw_text']] : []
+            );
+        }
+        $rands = $bc['rands'];
+        $total = $bc['total'];
+        $success = $bc['success'];
+        $raw_text = $author_display_name . 'のロール(' . $command . ') ' . $bc['raw_text'];
+        $system_label = $system;
+    } else {
+        // 内部ダイス (nDm+c)
+        $parsed = ai_gm_parse_dice_command($command);
+        if ($parsed === null) {
+            ai_gm_error(400, 'validation_error', 'Unsupported dice command (internal dice supports nDm / nDm+c / nDm-c only; specify system to use BCDice)');
+        }
+        if ($parsed['count'] < 1 || $parsed['count'] > (defined('DICE_ROLL_LIMIT') ? DICE_ROLL_LIMIT : 100)) {
+            ai_gm_error(400, 'validation_error', 'dice count out of range');
+        }
+        if ($parsed['surface'] < 2 || $parsed['surface'] > (defined('DICE_SURFACE_LIMIT') ? DICE_SURFACE_LIMIT : 100)) {
+            ai_gm_error(400, 'validation_error', 'dice surface out of range');
+        }
+
+        $dice = [];
+        $sum = rollDice($parsed['count'], $parsed['surface'], $dice);
+        if ($sum === false) {
+            ai_gm_error(500, 'internal_error', 'rollDice returned false');
+        }
+        $rands = array_map(function ($d) { return (int)$d[1]; }, $dice);
+        $total = (int)$sum + ($parsed['modifier_op'] === '-' ? -$parsed['modifier'] : $parsed['modifier']);
+        $success = null;
+        $raw_text = $author_display_name . 'のロール(' . $command . ') → ' . $total . ' (' . implode(',', $rands) . ')';
+        $system_label = 'onsen_internal';
+    }
 
     // 秘匿マーカー
     if ($secret) {
@@ -361,16 +452,17 @@ function ai_gm_handle_post_dice($room_id) {
             $history = ai_gm_room_db($room_id, 'history');
             $ins = $history->prepare(
                 'INSERT INTO dice_results (dice_id, message_id, character_id, command, system, rands_json, total, success, secret, recipients, occurred_at, raw_text) '
-                . 'VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)'
+                . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
             );
             $ins->execute([
                 $dice_id,
                 $message_id,
                 $character_id,
                 $command,
-                $system ?? 'onsen_internal',
+                $system_label,
                 json_encode($rands),
                 $total,
+                $success,
                 $secret ? 1 : 0,
                 $secret && !empty($recipients) ? json_encode($recipients) : null,
                 date('c'),
@@ -387,10 +479,10 @@ function ai_gm_handle_post_dice($room_id) {
             'message_id'   => $message_id,
             'character_id' => $character_id,
             'command'      => $command,
-            'system'       => $system ?? 'onsen_internal',
+            'system'       => $system_label,
             'rands'        => $rands,
             'total'        => $total,
-            'success'      => null,
+            'success'      => $success,
             'secret'       => $secret,
             'recipients'   => $recipients,
             'raw_text'     => $raw_text,
@@ -401,11 +493,11 @@ function ai_gm_handle_post_dice($room_id) {
             'dice_id'      => $dice_id,
             'message_id'   => $message_id,
             'command'      => $command,
-            'system'       => $system ?? 'onsen_internal',
+            'system'       => $system_label,
             'character_id' => $character_id,
             'rands'        => $rands,
             'total'        => $total,
-            'success'      => null,
+            'success'      => $success,
             'secret'       => $secret,
             'recipients'   => $recipients,
             'occurred_at'  => date('c', $say_time),
