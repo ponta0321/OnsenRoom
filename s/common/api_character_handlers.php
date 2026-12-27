@@ -73,30 +73,85 @@ function ai_gm_open_character_for_write($room_id, $character_id) {
 }
 
 /**
+ * タグ名の正規化。
+ *   ・全角英数記号 → 半角 (mb_convert_kana 'a')
+ *   ・半角カナ → 全角カナ (濁点合成含む) (mb_convert_kana 'KV')
+ *   ・全角スペース → 半角スペース ('s')
+ *   ・ひらがな → カタカナ ('C')
+ *   ・英字を小文字化
+ *   ・空白, ハイフン, 中黒 '・', 長音 'ー', アンダースコア '_' を削除
+ *   ・前後トリム
+ *
+ * 例:
+ *   'HP', 'Hp', 'hp', 'ＨＰ', 'ｈｐ' → 'hp'
+ *   'ヒット-ポイント', 'ﾋｯﾄﾎﾟｲﾝﾄ', 'ひっとぽいんと' → 'ヒットポイント'
+ */
+function ai_gm_normalize_tag_name($name) {
+    if (!is_string($name)) return '';
+    $s = $name;
+    // 1) 半角カナ→全角カナ + 濁点合成、全角英数記号→半角、全角スペース→半角
+    $s = mb_convert_kana($s, 'KVas');
+    // 2) ひらがな→カタカナ (全角カナに揃える)
+    $s = mb_convert_kana($s, 'C');
+    // 3) 英字を小文字化
+    $s = mb_strtolower($s);
+    // 4) 記号削除 (半角/全角スペース、ハイフン類、中黒、長音、アンダースコア)
+    //    ハイフン類: '-' / U+2010 / U+2212 / U+FF0D (全角) 等まとめて
+    $s = preg_replace('/[\s\-‐‑‒–—―ー・_]+/u', '', $s);
+    return trim($s);
+}
+
+/**
  * タグ記法 `[タグ名:値]` を詳細 A/B/C からスキャンし、tag_name の全マッチを返す。
  *
- * 戻り値: [['field' => 'detail_a', 'offset' => N, 'length' => L, 'value' => '42'], ...]
+ * 戻り値: [['field' => 'detail_a', 'offset' => N, 'length' => L, 'value' => '42', 'actual_name' => 'HP'], ...]
  *   offset は mb_substr ベース (文字数)
+ *
+ * @param string $tag_name   検索対象タグ名
+ * @param string $match_mode 'exact' (完全一致、既定) | 'normalized' (正規化マッチ、カナ/かな/記号統一)
  */
-function ai_gm_scan_tag_occurrences(SimpleXMLElement $cxml, $tag_name) {
+function ai_gm_scan_tag_occurrences(SimpleXMLElement $cxml, $tag_name, $match_mode = 'exact') {
     $out = [];
+    $target_norm = ($match_mode === 'normalized') ? ai_gm_normalize_tag_name($tag_name) : null;
+
     foreach (['detail_a', 'detail_b', 'detail_c'] as $field) {
         $text = (string)$cxml->{$field};
         if ($text === '') continue;
-        // タグ名を正規表現リテラルに
-        $tag_quoted = preg_quote($tag_name, '/');
-        if (preg_match_all('/\[' . $tag_quoted . ':([^\]\r\n]*)\]/u', $text, $matches, PREG_OFFSET_CAPTURE)) {
-            // PREG_OFFSET_CAPTURE はバイトオフセット。文字オフセットへ変換
-            foreach ($matches[0] as $i => $m0) {
-                $byte_offset = $m0[1];
-                $char_offset = mb_strlen(substr($text, 0, $byte_offset));
-                $out[] = [
-                    'field'       => $field,
-                    'char_offset' => $char_offset,
-                    'byte_offset' => $byte_offset,
-                    'length'      => mb_strlen($m0[0]),
-                    'value_raw'   => $matches[1][$i][0],
-                ];
+
+        if ($match_mode === 'exact') {
+            // タグ名を正規表現リテラルに (完全一致)
+            $tag_quoted = preg_quote($tag_name, '/');
+            if (preg_match_all('/\[' . $tag_quoted . ':([^\]\r\n]*)\]/u', $text, $matches, PREG_OFFSET_CAPTURE)) {
+                foreach ($matches[0] as $i => $m0) {
+                    $byte_offset = $m0[1];
+                    $char_offset = mb_strlen(substr($text, 0, $byte_offset));
+                    $out[] = [
+                        'field'       => $field,
+                        'char_offset' => $char_offset,
+                        'byte_offset' => $byte_offset,
+                        'length'      => mb_strlen($m0[0]),
+                        'value_raw'   => $matches[1][$i][0],
+                        'actual_name' => $tag_name,
+                    ];
+                }
+            }
+        } else {
+            // normalized: 全ての [NAME:値] を拾って、NAME の正規化後が target_norm と一致するものを集める
+            if (preg_match_all('/\[([^\]\r\n:]+):([^\]\r\n]*)\]/u', $text, $matches, PREG_OFFSET_CAPTURE)) {
+                foreach ($matches[0] as $i => $m0) {
+                    $actual_name = $matches[1][$i][0];
+                    if (ai_gm_normalize_tag_name($actual_name) !== $target_norm) continue;
+                    $byte_offset = $m0[1];
+                    $char_offset = mb_strlen(substr($text, 0, $byte_offset));
+                    $out[] = [
+                        'field'       => $field,
+                        'char_offset' => $char_offset,
+                        'byte_offset' => $byte_offset,
+                        'length'      => mb_strlen($m0[0]),
+                        'value_raw'   => $matches[2][$i][0],
+                        'actual_name' => $actual_name,
+                    ];
+                }
             }
         }
     }
@@ -127,6 +182,41 @@ function ai_gm_recompute_tag_csv(SimpleXMLElement $cxml) {
 }
 
 /**
+ * 既存の <tag> CSV ('NAME|VAL^NAME2|VAL2') を {name => value} にパース。
+ * 本体由来の <tag> を読み取る際にも使えるよう、詳細スキャンせずに独立した関数にする。
+ */
+function ai_gm_parse_tag_csv($csv) {
+    $out = [];
+    if (!is_string($csv) || $csv === '') return $out;
+    foreach (explode('^', $csv) as $rec) {
+        $parts = explode('|', $rec, 2);
+        if (count($parts) === 2 && $parts[0] !== '') {
+            $out[$parts[0]] = $parts[1];
+        }
+    }
+    return $out;
+}
+
+/**
+ * {name => value} を正規化キーにグループ化。
+ * 戻り値: [normalized_key => [{actual_name, value}, ...], ...]
+ *
+ * 用途:
+ *   - API 応答に tags_normalized として返す
+ *   - 複数の異表記が同じ正規化キーに潰れることをクライアントが検知できる
+ */
+function ai_gm_group_tags_normalized(array $tags) {
+    $out = [];
+    foreach ($tags as $name => $value) {
+        $k = ai_gm_normalize_tag_name($name);
+        if ($k === '') continue;
+        if (!isset($out[$k])) $out[$k] = [];
+        $out[$k][] = ['actual_name' => $name, 'value' => $value];
+    }
+    return $out;
+}
+
+/**
  * tag_name / value のバリデーション。
  * [タグ名:値] に入れられる文字を制限する。
  */
@@ -151,6 +241,110 @@ function ai_gm_validate_tag_value($value) {
     if (preg_match('/[\[\]\x00-\x1F]/u', $v)) {
         ai_gm_error(400, 'validation_error', 'tag value contains invalid characters');
     }
+}
+
+// -----------------------------------------------------------------------------
+// GET /rooms/{id}/characters/{char_id}/tags
+//
+// タグ検索エンドポイント。詳細 A/B/C を直接スキャンし、[name:値] の全出現を
+// 配列で返す。
+//
+// クエリ:
+//   name   (任意): 検索するタグ名。省略時は全タグ返却
+//   match  (任意): "exact" (既定) | "normalized"
+//                 normalized のとき "HP" / "ＨＰ" / "hp" / "ｈｐ" / "ヒットポイント" / "ﾋｯﾄﾎﾟｲﾝﾄ" を同一視
+//   scope  (任意): "any" (既定) | "detail_a" | "detail_b" | "detail_c"
+//
+// レスポンス:
+//   { "tags": [{ "actual_name", "normalized", "value", "field" }, ...] }
+//
+// Bearer read スコープ必須。
+// -----------------------------------------------------------------------------
+
+function ai_gm_handle_get_character_tags($room_id, $character_id) {
+    $auth = ai_gm_require_auth(['read']);
+    if ($auth['room_id'] !== $room_id) {
+        ai_gm_error(403, 'forbidden_scope', 'Token does not belong to this room');
+    }
+    ai_gm_check_rate_limit($room_id, 'read');
+
+    ai_gm_ensure_room_helpers();
+    $safe_room_id = basename($room_id);
+    if ($safe_room_id !== $room_id || !preg_match('/^[a-zA-Z0-9_-]+$/', $safe_room_id)) {
+        ai_gm_error(400, 'validation_error', 'Invalid room_id');
+    }
+    if (!preg_match('/^[a-zA-Z0-9]+$/', $character_id)) {
+        ai_gm_error(400, 'validation_error', 'Invalid character_id');
+    }
+    $room_dir = DIR_ROOT . 'r/n/' . $safe_room_id . '/';
+    if (!is_dir($room_dir)) {
+        ai_gm_error(404, 'not_found', 'Room not found');
+    }
+    // 所有者ディレクトリを走査 (read は所有者チェックなし、どのキャラでも参照可)
+    $char_file = null;
+    $dirs = scandir($room_dir);
+    foreach ($dirs as $d) {
+        if ($d === '.' || $d === '..') continue;
+        if (!preg_match('/^[a-zA-Z0-9]+$/', $d)) continue;
+        $cand = $room_dir . $d . '/' . $character_id . '.xml';
+        if (file_exists($cand)) {
+            $char_file = $cand;
+            break;
+        }
+    }
+    if ($char_file === null) {
+        ai_gm_error(404, 'not_found', 'character not found');
+    }
+    $cxml = simplexml_load_file($char_file);
+    if ($cxml === false) {
+        ai_gm_error(500, 'internal_error', 'Failed to load character data');
+    }
+
+    // クエリパラメータ
+    $name   = isset($_GET['name'])  ? (string)$_GET['name']  : '';
+    $match  = isset($_GET['match']) ? (string)$_GET['match'] : 'exact';
+    $scope  = isset($_GET['scope']) ? (string)$_GET['scope'] : 'any';
+    if (!in_array($match, ['exact', 'normalized'], true)) {
+        ai_gm_error(400, 'validation_error', 'match must be exact|normalized');
+    }
+    if (!in_array($scope, ['any', 'detail_a', 'detail_b', 'detail_c'], true)) {
+        ai_gm_error(400, 'validation_error', 'scope must be any|detail_a|detail_b|detail_c');
+    }
+
+    $target_norm = ($match === 'normalized' && $name !== '') ? ai_gm_normalize_tag_name($name) : null;
+
+    $results = [];
+    $fields = ($scope === 'any')
+        ? ['detail_a', 'detail_b', 'detail_c']
+        : [$scope];
+
+    foreach ($fields as $f) {
+        $text = (string)$cxml->{$f};
+        if ($text === '') continue;
+        if (!preg_match_all('/\[([^\]\r\n:]+):([^\]\r\n]*)\]/u', $text, $matches)) continue;
+        foreach ($matches[1] as $i => $actual) {
+            $value = $matches[2][$i];
+            // フィルタ
+            if ($name !== '') {
+                if ($match === 'exact') {
+                    if ($actual !== $name) continue;
+                } else {
+                    if (ai_gm_normalize_tag_name($actual) !== $target_norm) continue;
+                }
+            }
+            $results[] = [
+                'actual_name' => $actual,
+                'normalized'  => ai_gm_normalize_tag_name($actual),
+                'value'       => $value,
+                'field'       => $f,
+            ];
+        }
+    }
+
+    ai_gm_json_response(200, [
+        'tags'  => $results,
+        'count' => count($results),
+    ]);
 }
 
 // -----------------------------------------------------------------------------
@@ -188,6 +382,29 @@ function ai_gm_handle_post_character_tag($room_id, $character_id) {
         ai_gm_error(400, 'validation_error', 'scope must be any|detail_a|detail_b|detail_c');
     }
 
+    // match: "exact" (既定) | "normalized"
+    //   normalized のとき HP / ＨＰ / hp / ｈｐ / ヒットポイント / ﾋｯﾄﾎﾟｲﾝﾄ 等を同一視
+    $match_mode = isset($body['match']) ? (string)$body['match'] : 'exact';
+    if (!in_array($match_mode, ['exact', 'normalized'], true)) {
+        ai_gm_error(400, 'validation_error', 'match must be exact|normalized');
+    }
+
+    // target: 複数ヒット時の操作対象指定
+    //   "single" (既定): 複数ヒットなら 409 tag_ambiguous
+    //   "all": 全ヒットに同じ op を適用、レスポンスは results[] 配列
+    //   "first": 最初のヒット
+    //   "last": 最後のヒット
+    //   int N (0-indexed): N 番目のヒット、範囲外は 404
+    //   add 操作では target は常に無視される (新規追加、既存ヒット扱わない)
+    $target = $body['target'] ?? 'single';
+    if (!is_int($target) && !in_array($target, ['single', 'all', 'first', 'last'], true)) {
+        ai_gm_error(400, 'validation_error',
+            'target must be single|all|first|last or non-negative integer');
+    }
+    if (is_int($target) && $target < 0) {
+        ai_gm_error(400, 'validation_error', 'target int must be >= 0');
+    }
+
     // op 別必須パラメータ
     if ($op === 'set_value' || $op === 'add') {
         if (!array_key_exists('value', $body)) {
@@ -207,6 +424,9 @@ function ai_gm_handle_post_character_tag($room_id, $character_id) {
         ai_gm_error(400, 'validation_error', 'reason too long');
     }
 
+    // 書込は元表記を常に維持 (rename 系は将来 GET + 明示的な remove+add の 2 ステップで)
+    $rename_to = null;
+
     // キャラを開く
     [$owner_pid, $char_file, $char_dir, $lock, $cxml] = ai_gm_open_character_for_write($room_id, $character_id);
 
@@ -218,8 +438,8 @@ function ai_gm_handle_post_character_tag($room_id, $character_id) {
     }
 
     try {
-        // 既存出現をスキャン (scope 指定ありなら絞る)
-        $occurrences = ai_gm_scan_tag_occurrences($cxml, $tag_name);
+        // 既存出現をスキャン (scope 指定ありなら絞る、match=normalized なら正規化マッチ)
+        $occurrences = ai_gm_scan_tag_occurrences($cxml, $tag_name, $match_mode);
         if ($scope !== 'any') {
             $occurrences = array_values(array_filter($occurrences, function ($o) use ($scope) {
                 return $o['field'] === $scope;
@@ -227,104 +447,144 @@ function ai_gm_handle_post_character_tag($room_id, $character_id) {
         }
         $existing_count = count($occurrences);
 
-        // 複数マッチは原則 409 (曖昧性回避)
-        //   例外: op=remove は全削除する選択肢を取れるようにする (将来、今回は 409)
-        if ($existing_count > 1) {
-            $lock->unflock($char_dir);
-            ai_gm_error(409, 'tag_ambiguous',
-                "tag '$tag_name' has $existing_count occurrences; narrow with 'scope' or remove duplicates first",
-                ['count' => $existing_count, 'occurrences' => $occurrences]
-            );
+        // op=add は既存を見ない (後段で target 問わず新規追加)
+        // それ以外は target に応じて対象を絞り込む
+        $targets = [];  // 実際に操作対象とする occurrences
+        if ($op !== 'add') {
+            if ($existing_count === 0) {
+                // この時点では target 不問、各 op ハンドラで 404 等の分岐を行う
+                $targets = [];
+            } elseif (is_int($target)) {
+                if ($target >= $existing_count) {
+                    $lock->unflock($char_dir);
+                    ai_gm_error(404, 'tag_target_out_of_range',
+                        "target=$target but only $existing_count occurrences",
+                        ['count' => $existing_count]
+                    );
+                }
+                $targets = [$occurrences[$target]];
+            } elseif ($target === 'first') {
+                $targets = [$occurrences[0]];
+            } elseif ($target === 'last') {
+                $targets = [$occurrences[$existing_count - 1]];
+            } elseif ($target === 'all') {
+                $targets = $occurrences;
+            } else {
+                // single (既定)
+                if ($existing_count > 1) {
+                    $lock->unflock($char_dir);
+                    ai_gm_error(409, 'tag_ambiguous',
+                        "tag '$tag_name' has $existing_count occurrences; specify target=all|first|last|N or narrow with scope",
+                        ['count' => $existing_count, 'occurrences' => $occurrences]
+                    );
+                }
+                $targets = $occurrences;  // 1 件
+            }
         }
 
-        $value_before = null;
-        $value_after  = null;
-        $field_changed = null;
+        // 各 op の処理結果を records[] に蓄積 (target=all のとき複数件)
+        $records = [];
 
-        if ($op === 'set_value') {
-            if ($existing_count === 0) {
-                $lock->unflock($char_dir);
-                ai_gm_error(404, 'tag_not_found',
-                    "tag '$tag_name' not found; use op=add to create it",
-                    ['tag_name' => $tag_name]
-                );
-            }
-            $occ = $occurrences[0];
-            $value_before = $occ['value_raw'];
-            $value_after  = (string)$body['value'];
-            // detail 書き換え
-            $new_literal = '[' . $tag_name . ':' . $value_after . ']';
-            $text = (string)$cxml->{$occ['field']};
-            $new_text = substr($text, 0, $occ['byte_offset']) . $new_literal . substr($text, $occ['byte_offset'] + strlen('[' . $tag_name . ':' . $occ['value_raw'] . ']'));
-            $cxml->{$occ['field']} = $new_text;
-            $field_changed = $occ['field'];
-        } elseif ($op === 'delta') {
-            if ($existing_count === 0) {
-                $lock->unflock($char_dir);
-                ai_gm_error(404, 'tag_not_found',
-                    "tag '$tag_name' not found; cannot apply delta to nonexistent tag",
-                    ['tag_name' => $tag_name]
-                );
-            }
-            $occ = $occurrences[0];
-            if (!is_numeric($occ['value_raw'])) {
-                $lock->unflock($char_dir);
-                ai_gm_error(422, 'tag_not_numeric',
-                    "tag '$tag_name' current value is not numeric: '{$occ['value_raw']}'",
-                    ['value_raw' => $occ['value_raw']]
-                );
-            }
-            $value_before = $occ['value_raw'];
-            $new_num = (float)$occ['value_raw'] + (float)$body['delta'];
-            // 整数っぽければ整数表記、そうでなければそのまま
-            $value_after = (abs($new_num - round($new_num)) < 1e-9) ? (string)(int)round($new_num) : (string)$new_num;
-            $new_literal = '[' . $tag_name . ':' . $value_after . ']';
-            $text = (string)$cxml->{$occ['field']};
-            $new_text = substr($text, 0, $occ['byte_offset']) . $new_literal . substr($text, $occ['byte_offset'] + strlen('[' . $tag_name . ':' . $occ['value_raw'] . ']'));
-            $cxml->{$occ['field']} = $new_text;
-            $field_changed = $occ['field'];
-        } elseif ($op === 'add') {
-            if ($existing_count > 0) {
+        if ($op === 'add') {
+            // 新規追加 (target 無視、1 件のみ)
+            if ($existing_count > 0 && $target === 'single') {
+                // 既存ヒットあり、target 未指定ならば従来通り 409
                 $lock->unflock($char_dir);
                 ai_gm_error(409, 'tag_already_exists',
-                    "tag '$tag_name' already exists; use set_value to update",
+                    "tag '$tag_name' already exists; use set_value to update, or specify target to force add",
                     ['tag_name' => $tag_name]
                 );
             }
             $target_field = $scope !== 'any' ? $scope : 'detail_a';
-            $value_after = (string)$body['value'];
-            $new_literal = '[' . $tag_name . ':' . $value_after . ']';
+            $v_after = (string)$body['value'];
+            $new_literal = '[' . $tag_name . ':' . $v_after . ']';
             $text = (string)$cxml->{$target_field};
-            // 既存末尾に改行で追記 (改行の有無に応じて)
             if ($text !== '' && !preg_match('/[\r\n]$/u', $text)) {
                 $text .= "\n";
             }
             $text .= $new_literal;
             $cxml->{$target_field} = $text;
-            $field_changed = $target_field;
-        } elseif ($op === 'remove') {
+            $records[] = [
+                'value_before'       => null,
+                'value_after'        => $v_after,
+                'actual_name_before' => null,
+                'actual_name_after'  => $tag_name,
+                'normalized'         => ai_gm_normalize_tag_name($tag_name),
+                'field'              => $target_field,
+            ];
+        } elseif ($op === 'remove' && $existing_count === 0) {
+            // 冪等: 無ければ成功、何もせず
+            $lock->unflock($char_dir);
+            http_response_code(200);
+            header('Content-Type: application/json; charset=UTF-8');
+            echo json_encode([
+                'removed_count' => 0,
+                'tag_name'      => $tag_name,
+                'results'       => [],
+                'seq'           => null,
+            ], JSON_UNESCAPED_UNICODE);
+            exit;
+        } else {
+            // set_value / delta / remove
             if ($existing_count === 0) {
-                // 冪等: 無ければ 204 相当 (成功、何もせず)
                 $lock->unflock($char_dir);
-                http_response_code(200);
-                header('Content-Type: application/json; charset=UTF-8');
-                echo json_encode([
-                    'removed'      => false,
-                    'tag_name'     => $tag_name,
-                    'value_before' => null,
-                    'seq'          => null,
-                ], JSON_UNESCAPED_UNICODE);
-                exit;
+                ai_gm_error(404, 'tag_not_found',
+                    "tag '$tag_name' not found" . ($op === 'set_value' ? '; use op=add to create it' : ''),
+                    ['tag_name' => $tag_name, 'match' => $match_mode]
+                );
             }
-            $occ = $occurrences[0];
-            $value_before = $occ['value_raw'];
-            $text = (string)$cxml->{$occ['field']};
-            $literal_len = strlen('[' . $tag_name . ':' . $occ['value_raw'] . ']');
-            $new_text = substr($text, 0, $occ['byte_offset']) . substr($text, $occ['byte_offset'] + $literal_len);
-            // 直前が改行、直後が改行なら改行も 1 つ削る (タグ単独行を綺麗に)
-            // 安全策: 単純に置換、空行が残っても害は少ない
-            $cxml->{$occ['field']} = $new_text;
-            $field_changed = $occ['field'];
+
+            // 複数処理時の offset ズレを避けるため、targets を byte_offset 降順にソート
+            //   (後ろから書き換えれば前方の offset は不変)
+            //   ただし同一 field 内のみ影響するため、field 別に処理してソート
+            $by_field = [];
+            foreach ($targets as $occ) {
+                $by_field[$occ['field']][] = $occ;
+            }
+            foreach ($by_field as $field => $list) {
+                usort($list, function ($a, $b) { return $b['byte_offset'] - $a['byte_offset']; });
+                $text = (string)$cxml->{$field};
+                foreach ($list as $occ) {
+                    $actual = $occ['actual_name'];
+                    $v_before = $occ['value_raw'];
+
+                    if ($op === 'set_value') {
+                        $v_after = (string)$body['value'];
+                    } elseif ($op === 'delta') {
+                        if (!is_numeric($v_before)) {
+                            $lock->unflock($char_dir);
+                            ai_gm_error(422, 'tag_not_numeric',
+                                "tag '$tag_name' current value is not numeric: '$v_before' (field=$field)",
+                                ['value_raw' => $v_before, 'field' => $field]
+                            );
+                        }
+                        $new_num = (float)$v_before + (float)$body['delta'];
+                        $v_after = (abs($new_num - round($new_num)) < 1e-9) ? (string)(int)round($new_num) : (string)$new_num;
+                    } elseif ($op === 'remove') {
+                        $v_after = null;
+                    }
+
+                    $old_literal_len = strlen('[' . $actual . ':' . $v_before . ']');
+                    if ($op === 'remove') {
+                        $text = substr($text, 0, $occ['byte_offset']) . substr($text, $occ['byte_offset'] + $old_literal_len);
+                        $name_after = null;
+                    } else {
+                        $new_literal = '[' . $actual . ':' . $v_after . ']';
+                        $text = substr($text, 0, $occ['byte_offset']) . $new_literal . substr($text, $occ['byte_offset'] + $old_literal_len);
+                        $name_after = $actual;
+                    }
+
+                    $records[] = [
+                        'value_before'       => $v_before,
+                        'value_after'        => $v_after,
+                        'actual_name_before' => $actual,
+                        'actual_name_after'  => $name_after,
+                        'normalized'         => ai_gm_normalize_tag_name($actual),
+                        'field'              => $field,
+                    ];
+                }
+                $cxml->{$field} = $text;
+            }
         }
 
         // <tag> CSV 再計算 (本体パーサ代替)
@@ -337,26 +597,41 @@ function ai_gm_handle_post_character_tag($room_id, $character_id) {
             ai_gm_error(500, 'internal_error', 'Failed to save character data');
         }
 
-        // events.sqlite に character_tag_changed
+        // events.sqlite に character_tag_changed (records を payload に集約)
         $event_seq = ai_gm_hook_event($room_id, 'character_tag_changed', $actor_info['actor'], [
             'character_id' => $character_id,
             'tag_name'     => $tag_name,
+            'match'        => $match_mode,
+            'target'       => $target,
             'op'           => $op,
-            'value_before' => $value_before,
-            'value_after'  => $value_after,
-            'field'        => $field_changed,
+            'records'      => $records,
             'reason'       => $reason,
             'actor_mode'   => $actor_info['actor_mode'],
         ]);
 
+        // レスポンスフォーマット
+        // - results: 変更された項目の配列 (0..N 件) ← GET /tags の tags[] と対応
+        // - affected_count: 変更件数
+        // - removed_count: op=remove 時の削除件数 (op=remove 以外は null)
+        // - 1 件のみ変更時は従来互換で value_before/after 等のフラットキーも入れる
         $response = [
-            'op'           => $op,
-            'tag_name'     => $tag_name,
-            'value_before' => $value_before,
-            'value_after'  => $value_after,
-            'field'        => $field_changed,
-            'seq'          => $event_seq,
+            'op'             => $op,
+            'tag_name'       => $tag_name,
+            'match'          => $match_mode,
+            'target'         => $target,
+            'results'        => $records,
+            'affected_count' => count($records),
+            'removed_count'  => ($op === 'remove') ? count($records) : null,
+            'seq'            => $event_seq,
         ];
+        if (count($records) === 1) {
+            $response['value_before']       = $records[0]['value_before'];
+            $response['value_after']        = $records[0]['value_after'];
+            $response['actual_name_before'] = $records[0]['actual_name_before'];
+            $response['actual_name_after']  = $records[0]['actual_name_after'];
+            $response['normalized']         = $records[0]['normalized'];
+            $response['field']              = $records[0]['field'];
+        }
         $response_json = json_encode($response, JSON_UNESCAPED_UNICODE);
 
         ai_gm_store_idempotency($idem_key, 'POST',

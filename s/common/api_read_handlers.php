@@ -342,7 +342,8 @@ function ai_gm_handle_get_character($room_id, $char_id) {
         ai_gm_error(500, 'internal_error', 'Failed to load character XML');
     }
 
-    // タグ記法パース ([key=val] を detail_a/b/c から)
+    // タグパース (従来互換の map 形式)
+    //   本体由来の <tag> CSV を素直にパース、同名は最後勝ち
     $parsed_tags = [];
     $tag_source = (string)$cxml->tag;
     if ($tag_source !== '') {
@@ -350,6 +351,29 @@ function ai_gm_handle_get_character($room_id, $char_id) {
             $parts = explode('|', $rec);
             if (count($parts) === 2) {
                 $parsed_tags[$parts[0]] = $parts[1];
+            }
+        }
+    }
+
+    // タグ詳細 (配列形式、同名/異表記すべて列挙)
+    //   詳細 A/B/C を直接スキャンして [名前:値] をすべて拾う (最大ヒット)
+    //   正規化キー付きで返却、クライアントが tags_detail.filter(t=>t.normalized==='hp') で全ヒット取得可能
+    $tags_detail = [];
+    if (function_exists('ai_gm_normalize_tag_name')) {
+        foreach (['detail_a', 'detail_b', 'detail_c'] as $f) {
+            $text = (string)$cxml->{$f};
+            if ($text === '') continue;
+            if (preg_match_all('/\[([^\]\r\n:]+):([^\]\r\n]*)\]/u', $text, $matches, PREG_OFFSET_CAPTURE)) {
+                foreach ($matches[1] as $i => $name_m) {
+                    $actual = $name_m[0];
+                    $value  = $matches[2][$i][0];
+                    $tags_detail[] = [
+                        'actual_name' => $actual,
+                        'normalized'  => ai_gm_normalize_tag_name($actual),
+                        'value'       => $value,
+                        'field'       => $f,
+                    ];
+                }
             }
         }
     }
@@ -382,8 +406,9 @@ function ai_gm_handle_get_character($room_id, $char_id) {
             ['name' => 'MP',  'value_numeric' => ai_gm_numeric($mp_raw),  'value_raw' => $mp_raw],
             ['name' => 'MMP', 'value_numeric' => ai_gm_numeric($mmp_raw), 'value_raw' => $mmp_raw],
         ],
-        'tags'       => $parsed_tags,
-        'macros'     => $macros,
+        'tags'        => $parsed_tags,   // 従来互換: {name: value} map (本体 <tag> CSV 由来、同名後勝ち)
+        'tags_detail' => $tags_detail,   // 全出現を配列で: [{actual_name, normalized, value, field}, ...]
+        'macros'      => $macros,
         'raw_detail' => [
             'detail_a' => (string)$cxml->detail_a,
             'detail_b' => (string)$cxml->detail_b,

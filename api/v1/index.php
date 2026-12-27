@@ -129,8 +129,9 @@ try {
     if (preg_match('#^/rooms/([^/]+)/characters/([^/]+)/counters$#', $path, $m) && $method === 'POST') {
         ai_gm_handle_post_counter($m[1], $m[2]);
     }
-    if (preg_match('#^/rooms/([^/]+)/characters/([^/]+)/tags$#', $path, $m) && $method === 'POST') {
-        ai_gm_handle_post_character_tag($m[1], $m[2]);
+    if (preg_match('#^/rooms/([^/]+)/characters/([^/]+)/tags$#', $path, $m)) {
+        if ($method === 'GET')  ai_gm_handle_get_character_tags($m[1], $m[2]);
+        if ($method === 'POST') ai_gm_handle_post_character_tag($m[1], $m[2]);
     }
     if (preg_match('#^/rooms/([^/]+)/characters/([^/]+)/detail$#', $path, $m) && $method === 'PATCH') {
         ai_gm_handle_patch_character_detail($m[1], $m[2]);
