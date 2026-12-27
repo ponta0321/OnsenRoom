@@ -213,6 +213,12 @@
             if($login_flag==true){
                 echo '<p class="font_xsmall text_right m_top_1em" style="z-index:501;"><a href="'.URL_ROOT.'exe/download-log.php?i='.$base_room_file.'&p='.$principal_id.'" target="_blank">全てのログをダウンロードする</a></p>';
             }
+            // AI GM ホスト専用パネル (ホスト = creator のみ JS 側で表示判定)
+            if(file_exists(DIR_ROOT.'s/views/ai_gm_panel.php')){
+                echo '<div id="ai_gm_sp_wrapper" style="display:none;margin-top:1em;border-top:1px solid #ccc;padding-top:0.5em;">';
+                require(DIR_ROOT.'s/views/ai_gm_panel.php');
+                echo '</div>';
+            }
         ?>
         <?=$observer_flag==1?'<div class="dont_touch_screen"></div>':'';?> 
     </div>

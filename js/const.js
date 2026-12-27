@@ -84,6 +84,61 @@ function createXMLHttpRequest(){
         }
     }
 }
+// AI GM 連携: 有効ルームでは data.xml から秘匿本文が消えているので
+// get_my_secret_comments.php で本人向け本文を取得して XML に補完する
+var ai_gm_secret_cache = {};       // comment_id -> 復元本文
+var ai_gm_secret_last_fetch = 0;   // 最終取得時刻 (ms)
+function ai_gm_fetch_my_secrets(roomid, done_cb){
+    if(typeof window.ROOM_AI_GM_ENABLED === 'undefined' || !window.ROOM_AI_GM_ENABLED){
+        done_cb();
+        return;
+    }
+    // 3 秒以内は再取得しない (data.xml ポーリングは 1 秒間隔前提)
+    var now = Date.now();
+    if(now - ai_gm_secret_last_fetch < 3000){
+        done_cb();
+        return;
+    }
+    ai_gm_secret_last_fetch = now;
+    var url = 'exe/get_my_secret_comments.php?xml=' + encodeURIComponent(roomid);
+    var x = createXMLHttpRequest();
+    x.open('GET', url, true);
+    x.onreadystatechange = function(){
+        if(x.readyState == 4){
+            if(x.status == 200){
+                try{
+                    var d = JSON.parse(x.responseText);
+                    if(d && d.my_secrets){
+                        for(var k in d.my_secrets){
+                            if(Object.prototype.hasOwnProperty.call(d.my_secrets, k)){
+                                ai_gm_secret_cache[k] = d.my_secrets[k];
+                            }
+                        }
+                    }
+                }catch(e){ /* ignore */ }
+            }
+            done_cb();
+        }
+    };
+    x.send(null);
+}
+// AI GM 有効ルーム用: data.xml の <content><text> を秘匿キャッシュから復元
+function ai_gm_apply_secret_cache(xml_doc){
+    if(typeof window.ROOM_AI_GM_ENABLED === 'undefined' || !window.ROOM_AI_GM_ENABLED){
+        return;
+    }
+    if(!xml_doc || !xml_doc.getElementsByTagName) return;
+    var contents = xml_doc.getElementsByTagName('content');
+    for(var i=0; i<contents.length; i++){
+        var cid = contents[i].getAttribute('id');
+        if(!cid) continue;
+        if(!Object.prototype.hasOwnProperty.call(ai_gm_secret_cache, cid)) continue;
+        var text_elms = contents[i].getElementsByTagName('text');
+        if(text_elms.length === 0) continue;
+        // 既存プレフィックスを置換、本文に復元
+        text_elms[0].textContent = ai_gm_secret_cache[cid];
+    }
+}
 // ROOMデータの読み込み
 function callRoomdData(data_url,roomid){
     var room_data_file=data_url+'r/n/'+roomid+'/data.xml?'+Math.random();
@@ -92,7 +147,13 @@ function callRoomdData(data_url,roomid){
 	HttpObject.onreadystatechange=function(){
 		if(HttpObject.readyState==4){
             if(HttpObject.status==200){
-                CB(HttpObject);
+                // AI GM 有効ルームなら秘匿本文を取得してから XML を加工して CB へ
+                ai_gm_fetch_my_secrets(roomid, function(){
+                    try{
+                        ai_gm_apply_secret_cache(HttpObject.responseXML);
+                    }catch(e){ /* XML 加工失敗時も既存フローを続行 */ }
+                    CB(HttpObject);
+                });
                 xml_not_found_flag=0;
             }else{
                 xml_not_found_flag++;

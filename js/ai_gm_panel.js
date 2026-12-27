@@ -1,0 +1,238 @@
+/*========================================================================
+AI GM ホスト専用パネル JS (Phase 1 §1.8)
+
+ホスト (CONST_PRINCIPAL_ID === CONST_ROOM_CREATOR) にのみタブを表示し、
+AI GM 有効化・トークン発行・一時停止の操作を提供する。
+
+PL は何もせず、ホストだけに「AI GM」タブが見える。
+参加者リストへの「GM (AI)」表示 (§1.27) も本ファイルの関数で描画される。
+========================================================================*/
+
+(function(){
+    var API_BASE = CONST_URL_ROOT + 'api/v1';
+    var isHost = (typeof CONST_PRINCIPAL_ID !== 'undefined')
+              && (typeof CONST_ROOM_CREATOR !== 'undefined')
+              && CONST_PRINCIPAL_ID !== ''
+              && CONST_PRINCIPAL_ID === CONST_ROOM_CREATOR;
+
+    // ホストのみ AI GM パネルを見せる (PC 版はタブ、SP 版は折りたたみ wrapper)
+    window.addEventListener('DOMContentLoaded', function(){
+        if (!isHost) return;
+        var tab = document.getElementById('setting_block_tab6');
+        if (tab) tab.style.display = '';
+        var sp_wrapper = document.getElementById('ai_gm_sp_wrapper');
+        if (sp_wrapper) sp_wrapper.style.display = '';
+        aiGmRefreshStatus();
+    });
+
+    function aiGmFetch(method, path, body){
+        var opts = {
+            method: method,
+            credentials: 'same-origin',
+            headers: {}
+        };
+        if (body !== undefined && body !== null) {
+            opts.headers['Content-Type'] = 'application/json';
+            opts.body = JSON.stringify(body);
+        }
+        return fetch(API_BASE + path, opts).then(function(res){
+            return res.json().then(function(j){
+                return { status: res.status, body: j };
+            }).catch(function(){
+                return { status: res.status, body: null };
+            });
+        });
+    }
+
+    // ---------- ステータス取得 ----------
+    window.aiGmRefreshStatus = function(){
+        if (!isHost) return;
+        // AI GM 有効状態は window.ROOM_AI_GM_ENABLED (初期) と、
+        // 設定ボタン押下後に再取得する。細かい paused 状態は Bearer 経由では取れないので、
+        // 有効時にホスト Cookie で /host/.../audit-log を取り軽く最新を確認する手も。
+        // Phase 1 MVP では window.ROOM_AI_GM_ENABLED のみを元に表示。
+        var enabled = !!window.ROOM_AI_GM_ENABLED;
+        aiGmSetUI({ enabled: enabled, paused: false });
+        if (enabled) {
+            aiGmRefreshTokenList();
+        }
+    };
+
+    function aiGmSetUI(state){
+        var stateEl = document.getElementById('ai_gm_state');
+        var enabledLabel = document.getElementById('ai_gm_enabled_label');
+        var pausedLabel = document.getElementById('ai_gm_paused_label');
+        var btnEnable = document.getElementById('ai_gm_btn_enable');
+        var btnDisable = document.getElementById('ai_gm_btn_disable');
+        var btnPause = document.getElementById('ai_gm_btn_pause');
+        var btnResume = document.getElementById('ai_gm_btn_resume');
+        var tokensBlock = document.getElementById('ai_gm_panel_tokens');
+
+        if (stateEl) stateEl.textContent = state.enabled
+            ? (state.paused ? '一時停止中' : '有効 (稼働中)')
+            : '無効';
+        if (enabledLabel) enabledLabel.textContent = state.enabled ? 'true' : 'false';
+        if (pausedLabel) pausedLabel.textContent = state.paused ? 'true' : 'false';
+
+        if (btnEnable)  btnEnable.style.display  = state.enabled ? 'none' : '';
+        if (btnDisable) btnDisable.style.display = state.enabled ? '' : 'none';
+        if (btnPause)   btnPause.style.display   = (state.enabled && !state.paused) ? '' : 'none';
+        if (btnResume)  btnResume.style.display  = (state.enabled && state.paused)  ? '' : 'none';
+        if (tokensBlock) tokensBlock.style.display = state.enabled ? '' : 'none';
+    }
+
+    // ---------- 有効化 ----------
+    window.aiGmHandleEnable = function(){
+        if (!confirm('AI GM を有効化します。ルーム内の参加者 (observer を除く) 全員に同意ダイアログが送られます。\n続行しますか?')) return;
+        aiGmFetch('POST', '/host/rooms/' + CONST_ROOM_ID + '/enable-ai-gm', { enabled: true })
+            .then(function(r){
+                if (r.status === 200 || r.status === 202) {
+                    if (r.body && r.body.ai_gm_enabled) {
+                        window.ROOM_AI_GM_ENABLED = true;
+                        aiGmSetUI({ enabled: true, paused: false });
+                        alert('AI GM を有効化しました。');
+                        aiGmRefreshTokenList();
+                    } else {
+                        alert('同意待ち: ' + ((r.body && r.body.pending_consents) ? r.body.pending_consents.join(', ') : '参加者'));
+                    }
+                } else {
+                    alert('エラー: ' + (r.body && r.body.message ? r.body.message : r.status));
+                }
+            }).catch(function(e){ alert('通信エラー: ' + e); });
+    };
+
+    // ---------- 無効化 ----------
+    window.aiGmHandleDisable = function(){
+        if (!confirm('AI GM を無効化します。発行済みトークンは全て失効し、ルーム設定は元に戻ります。\n続行しますか?')) return;
+        aiGmFetch('POST', '/host/rooms/' + CONST_ROOM_ID + '/enable-ai-gm', { enabled: false })
+            .then(function(r){
+                if (r.status === 200) {
+                    window.ROOM_AI_GM_ENABLED = false;
+                    aiGmSetUI({ enabled: false, paused: false });
+                    alert('AI GM を無効化しました。');
+                } else {
+                    alert('エラー: ' + (r.body && r.body.message ? r.body.message : r.status));
+                }
+            }).catch(function(e){ alert('通信エラー: ' + e); });
+    };
+
+    // ---------- 一時停止 ----------
+    window.aiGmHandlePause = function(paused){
+        aiGmFetch('POST', '/host/rooms/' + CONST_ROOM_ID + '/gm-pause', { paused: !!paused })
+            .then(function(r){
+                if (r.status === 200) {
+                    aiGmSetUI({ enabled: true, paused: !!paused });
+                } else {
+                    alert('エラー: ' + (r.body && r.body.message ? r.body.message : r.status));
+                }
+            }).catch(function(e){ alert('通信エラー: ' + e); });
+    };
+
+    // ---------- トークン発行 ----------
+    window.aiGmIssueToken = function(){
+        var label = prompt('トークンの用途ラベル (任意、例: Claude Desktop)', '');
+        if (label === null) return;
+        var body = { scopes: ['read', 'write', 'gm_store'], ttl_hours: 12 };
+        if (label) body.label = label;
+        aiGmFetch('POST', '/host/rooms/' + CONST_ROOM_ID + '/tokens', body)
+            .then(function(r){
+                if (r.status === 201 && r.body && r.body.token) {
+                    var resEl = document.getElementById('ai_gm_token_result');
+                    if (resEl) {
+                        // 平文トークンを表示 (発行直後のみ)
+                        resEl.innerHTML = '<p style="color:#c33;font-weight:bold;">⚠ 下記トークンはこの画面でしか見られません。アプリ側に設定してください。</p>' +
+                            '<textarea readonly style="width:100%;height:50px;font-family:monospace;font-size:10px;" onclick="this.select()">' +
+                            r.body.token.replace(/</g, '&lt;') + '</textarea>';
+                    }
+                    aiGmRefreshTokenList();
+                } else {
+                    alert('発行失敗: ' + (r.body && r.body.message ? r.body.message : r.status));
+                }
+            }).catch(function(e){ alert('通信エラー: ' + e); });
+    };
+
+    // ---------- トークン一覧 ----------
+    window.aiGmRefreshTokenList = function(){
+        if (!isHost) return;
+        aiGmFetch('GET', '/host/rooms/' + CONST_ROOM_ID + '/tokens', null)
+            .then(function(r){
+                if (r.status !== 200 || !r.body || !r.body.tokens) return;
+                var tbody = document.getElementById('ai_gm_token_list_body');
+                if (!tbody) return;
+                tbody.innerHTML = '';
+                r.body.tokens.forEach(function(t){
+                    var tr = document.createElement('tr');
+                    if (t.revoked_at) tr.style.color = '#999';
+                    var cells = [
+                        t.label || '-',
+                        t.scopes,
+                        t.expires_at ? t.expires_at.substring(0, 16) : '-',
+                        t.last_used_at ? t.last_used_at.substring(0, 16) : '-',
+                        t.revoked_at ? '(失効済)' : null,
+                    ];
+                    cells.forEach(function(c, idx){
+                        var td = document.createElement('td');
+                        td.style.cssText = 'padding:2px 4px;border-bottom:1px solid #eee;';
+                        if (idx === 4 && !t.revoked_at) {
+                            var btn = document.createElement('button');
+                            btn.textContent = '失効';
+                            btn.style.cssText = 'font-size:10px;padding:1px 6px;';
+                            btn.onclick = function(){ aiGmRevokeToken(t.token_id); };
+                            td.appendChild(btn);
+                        } else {
+                            td.textContent = (c === null || c === undefined) ? '' : String(c);
+                        }
+                        tr.appendChild(td);
+                    });
+                    tbody.appendChild(tr);
+                });
+            });
+    };
+
+    window.aiGmRevokeToken = function(tokenId){
+        if (!confirm('このトークンを失効させますか?')) return;
+        aiGmFetch('DELETE', '/host/rooms/' + CONST_ROOM_ID + '/tokens/' + encodeURIComponent(tokenId), null)
+            .then(function(r){
+                if (r.status === 204) {
+                    aiGmRefreshTokenList();
+                } else {
+                    alert('失効失敗: ' + (r.body && r.body.message ? r.body.message : r.status));
+                }
+            });
+    };
+
+    // ---------- §1.27 参加者リストに「GM (AI)」表示 ----------
+    // const.js の既存 participant_space 描画後に DOM を監視して差し込む。
+    // 1 秒ごとの data.xml ポーリング後に変化するので MutationObserver で追従。
+    function markAiGmInParticipantList(){
+        if (!window.ROOM_AI_GM_ENABLED) return;
+        var space = document.getElementById('participant_space');
+        if (!space) return;
+        // 既にマーク済みなら何もしない
+        if (space.getAttribute('data-ai-gm-marked') === 'true') return;
+        // 既存の participant_list に「GM (AI)」行を追加
+        var marker = document.createElement('div');
+        marker.className = 'participant_list';
+        marker.id = 'ai_gm_participant_marker';
+        marker.style.cssText = 'background:#fee;padding:4px;border-left:3px solid #c33;';
+        marker.innerHTML = '<p class="top"><span style="font-weight:bold;color:#c33;">🤖 GM (AI)</span></p>' +
+                           '<p class="bottom" style="font-size:10px;">AI GM 稼働中</p>';
+        space.insertBefore(marker, space.firstChild);
+        space.setAttribute('data-ai-gm-marked', 'true');
+    }
+    // const.js の描画後に発動するため、短い間隔で確認
+    setInterval(function(){
+        if (window.ROOM_AI_GM_ENABLED) {
+            var space = document.getElementById('participant_space');
+            if (space && !document.getElementById('ai_gm_participant_marker')) {
+                markAiGmInParticipantList();
+            }
+        } else {
+            var marker = document.getElementById('ai_gm_participant_marker');
+            if (marker) marker.remove();
+            var space = document.getElementById('participant_space');
+            if (space) space.removeAttribute('data-ai-gm-marked');
+        }
+    }, 2000);
+
+})();

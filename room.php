@@ -79,6 +79,7 @@
                     <span id="setting_block_tab3" onClick="pushSettingTab(3)">カード</span>
                     <span id="setting_block_tab4" onClick="pushSettingTab(4)">URL</span>
                     <span id="setting_block_tab5" onClick="pushSettingTab(5)">ヘルプ</span>
+                    <span id="setting_block_tab6" onClick="pushSettingTab(6)" style="display:none;">AI GM</span>
                 </div>
                 <div id="setting_block1" class="tab_block">
                     <?php require(DIR_ROOT.'s/views/roomsetting.php');?>
@@ -98,6 +99,9 @@
                 </div>
                 <div id="setting_block5" class="tab_block" style="display:none;">
                     <?php require(DIR_ROOT.'s/views/roomhelp.php');?>
+                </div>
+                <div id="setting_block6" class="tab_block" style="display:none;">
+                    <?php if(file_exists(DIR_ROOT.'s/views/ai_gm_panel.php')){ require(DIR_ROOT.'s/views/ai_gm_panel.php'); } ?>
                 </div>
             </div>
         </div>
@@ -324,13 +328,16 @@ var puw_no_list=[<?php if(file_exists(DIR_ROOT.'s/views/roomad.php')){echo '\'99
 function
 ////////////////////////////////////////////////////////////////*/
 function pushSettingTab(tab_key){
-    for(var i=1;i<6;i++){
+    for(var i=1;i<7;i++){
+        var tab=document.getElementById('setting_block_tab'+i);
+        var blk=document.getElementById('setting_block'+i);
+        if(!tab || !blk) continue;
         if(i==tab_key){
-            document.getElementById('setting_block_tab'+i).classList.add("lt_t_tab_actived");
-            document.getElementById('setting_block'+i).style.display="block";
+            tab.classList.add("lt_t_tab_actived");
+            blk.style.display="block";
         }else{
-            document.getElementById('setting_block_tab'+i).classList.remove("lt_t_tab_actived");
-            document.getElementById('setting_block'+i).style.display="none";
+            tab.classList.remove("lt_t_tab_actived");
+            blk.style.display="none";
         }
     }
 }
