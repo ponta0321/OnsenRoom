@@ -429,6 +429,170 @@ function ai_gm_handle_post_dice($room_id) {
 }
 
 // -----------------------------------------------------------------------------
+// POST /rooms/{room_id}/characters/{character_id}/counters
+//
+// counter_name は現状 HP / MHP / MP / MMP の 4 種類を対応 (character XML の既存タグ)。
+// その他の名前 (STR, INT 等) は MVP 未対応 → 422 validation_error。
+// delta と value は排他。両方指定または両方未指定は 400。
+// 値は数値化不能な既存値 (例: "10/15" 等) に対しては 422 で拒否。
+// -----------------------------------------------------------------------------
+
+function ai_gm_counter_tag_map($counter_name) {
+    static $map = [
+        'HP'  => 'char_hp',
+        'MHP' => 'char_mhp',
+        'MP'  => 'char_mp',
+        'MMP' => 'char_mmp',
+    ];
+    return $map[$counter_name] ?? null;
+}
+
+function ai_gm_handle_post_counter($room_id, $character_id) {
+    $auth = ai_gm_require_write_auth($room_id, 'POST', '/rooms/' . $room_id . '/characters/' . $character_id . '/counters');
+    $idem_key = ai_gm_check_idempotency($room_id, 'POST', '/rooms/' . $room_id . '/characters/' . $character_id . '/counters');
+
+    if (!preg_match('/^[a-zA-Z0-9]+$/', $character_id)) {
+        ai_gm_error(400, 'validation_error', 'Invalid character_id');
+    }
+
+    $raw = file_get_contents('php://input');
+    $body = json_decode($raw, true);
+    if (!is_array($body)) {
+        ai_gm_error(400, 'validation_error', 'Invalid JSON body');
+    }
+
+    $counter_name = isset($body['counter_name']) ? (string)$body['counter_name'] : '';
+    if ($counter_name === '') {
+        ai_gm_error(400, 'validation_error', 'counter_name is required');
+    }
+    $tag = ai_gm_counter_tag_map($counter_name);
+    if ($tag === null) {
+        ai_gm_error(422, 'validation_error', 'Unsupported counter_name (MVP supports HP, MHP, MP, MMP)');
+    }
+
+    $has_delta = array_key_exists('delta', $body) && $body['delta'] !== null;
+    $has_value = array_key_exists('value', $body) && $body['value'] !== null;
+    if ($has_delta === $has_value) {
+        ai_gm_error(400, 'validation_error', 'Specify exactly one of delta or value');
+    }
+
+    $delta_or_value = $has_delta ? $body['delta'] : $body['value'];
+    if (!is_numeric($delta_or_value)) {
+        ai_gm_error(400, 'validation_error', ($has_delta ? 'delta' : 'value') . ' must be numeric');
+    }
+    $delta_or_value = (float)$delta_or_value;
+
+    $reason = isset($body['reason']) ? (string)$body['reason'] : '';
+    if (mb_strlen($reason) > 200) {
+        ai_gm_error(400, 'validation_error', 'reason is too long (max 200 chars)');
+    }
+
+    // キャラクター XML の所有者ディレクトリを探す
+    ai_gm_ensure_room_helpers();
+    $safe_room_id = basename($room_id);
+    if ($safe_room_id !== $room_id || !preg_match('/^[a-zA-Z0-9_-]+$/', $safe_room_id)) {
+        ai_gm_error(400, 'validation_error', 'Invalid room_id');
+    }
+    $room_dir = DIR_ROOT . 'r/n/' . $safe_room_id . '/';
+    if (!is_dir($room_dir)) {
+        ai_gm_error(404, 'not_found', 'Room not found');
+    }
+
+    // プレイヤーディレクトリを走査して characterlist.php から所有者を特定
+    $owner_pid  = null;
+    $char_file  = null;
+    $dirs = scandir($room_dir);
+    foreach ($dirs as $d) {
+        if ($d === '.' || $d === '..') continue;
+        if (!preg_match('/^[a-zA-Z0-9]+$/', $d)) continue;
+        $cand = $room_dir . $d . '/' . $character_id . '.xml';
+        if (file_exists($cand)) {
+            $owner_pid = $d;
+            $char_file = $cand;
+            break;
+        }
+    }
+    if ($char_file === null) {
+        ai_gm_error(404, 'not_found', 'character not found');
+    }
+
+    // キャラロック (キャラ単位、既存 updatechardata.php と互換)
+    $char_dir = dirname($char_file) . '/';
+    $lock = new classFileLock($char_dir, $character_id . '_lockfile', 5);
+    if (!$lock->flock($char_dir)) {
+        ai_gm_error(503, 'lock_timeout', 'Failed to acquire character lock');
+    }
+
+    try {
+        $cxml = simplexml_load_file($char_file);
+        if ($cxml === false) {
+            $lock->unflock($char_dir);
+            ai_gm_error(500, 'internal_error', 'Failed to load character data');
+        }
+
+        $before_raw = (string)$cxml->{$tag};
+        $before_numeric = is_numeric($before_raw) ? (float)$before_raw : null;
+        if ($before_numeric === null) {
+            $lock->unflock($char_dir);
+            ai_gm_error(422, 'validation_error',
+                "Current value of $counter_name is not numeric: '$before_raw'",
+                ['value_raw' => $before_raw]
+            );
+        }
+
+        $after_numeric = $has_delta ? ($before_numeric + $delta_or_value) : $delta_or_value;
+
+        // 整数に丸める (既存 UI は整数前提)
+        $after_int = (int)round($after_numeric);
+        $cxml->{$tag} = (string)$after_int;
+
+        // 保存 (character XML は data.xml と別、classFileLock 下で write)
+        $ok = $cxml->asXML($char_file);
+        $lock->unflock($char_dir);
+        if ($ok === false) {
+            ai_gm_error(500, 'internal_error', 'Failed to save character data');
+        }
+
+        // events.sqlite に counter_changed を INSERT
+        $event_seq = ai_gm_hook_event($room_id, 'counter_changed', 'ai_gm:' . $auth['token_id'], [
+            'character_id'        => $character_id,
+            'counter_name'        => $counter_name,
+            'value_before_numeric'=> $before_numeric,
+            'value_before_raw'    => $before_raw,
+            'value_after_numeric' => (float)$after_int,
+            'value_after_raw'     => (string)$after_int,
+            'reason'              => $reason,
+            'actor_mode'          => 'ai_gm',
+        ]);
+
+        $response = [
+            'character_id'         => $character_id,
+            'counter_name'         => $counter_name,
+            'value_before_numeric' => $before_numeric,
+            'value_before_raw'     => $before_raw,
+            'value_after_numeric'  => (float)$after_int,
+            'value_after_raw'      => (string)$after_int,
+            'seq'                  => $event_seq,
+        ];
+        $response_json = json_encode($response, JSON_UNESCAPED_UNICODE);
+
+        ai_gm_store_idempotency($idem_key, 'POST',
+            '/rooms/' . $room_id . '/characters/' . $character_id . '/counters',
+            $room_id, $response_json);
+
+        http_response_code(200);
+        header('Content-Type: application/json; charset=UTF-8');
+        echo $response_json;
+        exit;
+    } catch (Exception $e) {
+        if (method_exists($lock, 'unflock')) {
+            $lock->unflock($char_dir);
+        }
+        throw $e;
+    }
+}
+
+// -----------------------------------------------------------------------------
 // GET /rooms/{room_id}/dice/{dice_id}
 // -----------------------------------------------------------------------------
 
