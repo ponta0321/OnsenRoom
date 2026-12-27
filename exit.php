@@ -86,6 +86,14 @@ header('Last-Modified: '.gmdate( 'D, d M Y H:i:s' ).' GMT');
         if(saveRoomXmlFile($xml,$room_file,$playerid_for_count,$nick_name,$observer_flag,0)){
             // phpログ保存
             @include(DIR_ROOT.'s/common/exewritelog.php');
+            // AI GM 連携: participant_left イベント (AI GM 有効ルームのみ)
+            require_once DIR_ROOT.'s/common/ai_gm_event_hook.php';
+            ai_gm_hook_event($room_name, 'participant_left', 'user:'.$principal_id, array(
+                'participant_id' => $principal_id,
+                'nick_name'      => $nick_name,
+                'role'           => $observer_flag==1 ? 'observer' : 'player',
+                'actor_mode'     => 'human',
+            ));
         }else{
             $exfilelock->unflock($room_dir);
             header('Location: '.$lobby_url.'roomout.php?err=8') ;

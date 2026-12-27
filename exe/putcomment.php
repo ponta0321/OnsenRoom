@@ -405,6 +405,23 @@ if($exfilelock->flock($room_dir)){
 		if(saveRoomXmlFile($room_xml,$room_file,$principal,$nick_name,$observer_flag)){
 			// phpログ保存
 			@include(DIR_ROOT.'s/common/exewritelog.php');
+			// AI GM 連携: 有効ルームなら events.sqlite に chat_posted を INSERT
+			// (無効ルームでは no-op、失敗しても既存処理は影響なし)
+			if(!empty($comment_id) && !empty($comment)){
+				require_once DIR_ROOT.'s/common/ai_gm_event_hook.php';
+				$ai_gm_channel = 'main';
+				if($chat_type==2) $ai_gm_channel = 'chat';
+				elseif($chat_type==3) $ai_gm_channel = 'observer';
+				ai_gm_hook_event($room_id, 'chat_posted', 'user:'.$principal, array(
+					'message_id'   => $comment_id,
+					'channel'      => $ai_gm_channel,
+					'author'       => $nick_name,
+					'character_id' => isset($char_id) ? $char_id : null,
+					'text'         => $comment,
+					'visibility'   => ai_gm_detect_visibility($comment),
+					'actor_mode'   => 'human',
+				));
+			}
 		}else{
 			echo 'ERR=情報を更新できませんでした。';
 		}

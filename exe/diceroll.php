@@ -91,6 +91,45 @@
                 if(saveRoomXmlFile($room_xml,$room_file,$principal,$nick_name,0)){
                     // phpログ保存
                     @include(DIR_ROOT.'s/common/exewritelog.php');
+                    // AI GM 連携: dice_rolled イベント + history.sqlite 構造化保存
+                    require_once DIR_ROOT.'s/common/ai_gm_event_hook.php';
+                    $ai_gm_rands = array();
+                    foreach($dice as $dv){ $ai_gm_rands[] = (int)$dv[1]; }
+                    $ai_gm_dice_id = 'd_'.bin2hex(random_bytes(8));
+                    ai_gm_hook_event($room_id, 'dice_rolled', 'user:'.$principal, array(
+                        'dice_id'      => $ai_gm_dice_id,
+                        'message_id'   => $comment_id,
+                        'character_id' => null,
+                        'command'      => $count_number.'d'.$dice_surface,
+                        'system'       => 'onsen_internal',
+                        'rands'        => $ai_gm_rands,
+                        'total'        => (int)$total_roll,
+                        'success'      => null,
+                        'secret'       => false,
+                        'recipients'   => array(),
+                        'raw_text'     => $comment,
+                        'actor_mode'   => 'human',
+                    ));
+                    // history.sqlite dice_results にも記録
+                    if(defined('AI_GM_RUNTIME_ENABLED') && AI_GM_RUNTIME_ENABLED && function_exists('ai_gm_room_db')){
+                        try {
+                            $ai_gm_meta_pdo = ai_gm_meta_db();
+                            $ai_gm_stmt = $ai_gm_meta_pdo->prepare('SELECT ai_gm_enabled FROM rooms WHERE room_id = ?');
+                            $ai_gm_stmt->execute(array($room_id));
+                            if((int)$ai_gm_stmt->fetchColumn() === 1){
+                                $ai_gm_history = ai_gm_room_db($room_id, 'history');
+                                $ai_gm_ins = $ai_gm_history->prepare('INSERT INTO dice_results (dice_id, message_id, character_id, command, system, rands_json, total, success, secret, recipients, occurred_at, raw_text) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 0, NULL, ?, ?)');
+                                $ai_gm_ins->execute(array(
+                                    $ai_gm_dice_id, $comment_id, null,
+                                    $count_number.'d'.$dice_surface, 'onsen_internal',
+                                    json_encode($ai_gm_rands), (int)$total_roll,
+                                    date('c'), $comment,
+                                ));
+                            }
+                        } catch (Throwable $e) {
+                            error_log('[AI GM] dice_results insert failed: '.$e->getMessage());
+                        }
+                    }
                 }else{
                     echo 'ERR=情報を更新できませんでした。';
                 }

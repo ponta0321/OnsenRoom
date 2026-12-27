@@ -43,6 +43,14 @@
         if(saveRoomXmlFile($room_xml,$room_file,$principal,$nick_name,0)){
             // phpログ保存
             @include(DIR_ROOT.'s/common/exewritelog.php');
+            // AI GM 連携: コマ位置変更を board_updated イベントとして記録
+            // (個別コマの移動履歴は map_data 差分比較が重いので Phase 3 で実装)
+            require_once DIR_ROOT.'s/common/ai_gm_event_hook.php';
+            ai_gm_hook_event($room_id, 'board_updated', 'user:'.$principal, array(
+                'map_id'     => 'default',
+                'map_data'   => $map_data,  // 現状: 全量上書きの map_data 文字列
+                'actor_mode' => 'human',
+            ));
         }else{
             echo 'ERR=情報を更新できませんでした。';
         }
