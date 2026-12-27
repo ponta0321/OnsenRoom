@@ -616,10 +616,16 @@ function ai_gm_handle_post_counter($room_id, $character_id) {
     if ($counter_name === '') {
         ai_gm_error(400, 'validation_error', 'counter_name is required');
     }
-    $tag = ai_gm_counter_tag_map($counter_name);
-    if ($tag === null) {
-        ai_gm_error(422, 'validation_error', 'Unsupported counter_name (MVP supports HP, MHP, MP, MMP)');
+    // counter_name のバリデーション: 英数 + 日本語 (hiragana/katakana/kanji) + 一部記号
+    // 組込み (HP/MHP/MP/MMP) は固定タグ、それ以外は <tag> 内の自由名カウンター
+    if (mb_strlen($counter_name) > 32) {
+        ai_gm_error(400, 'validation_error', 'counter_name too long (max 32 chars)');
     }
+    if (!preg_match('/^[A-Za-z0-9ぁ-んァ-ヶー一-龠々・\-_]+$/u', $counter_name)) {
+        ai_gm_error(400, 'validation_error', 'counter_name contains invalid characters');
+    }
+    $builtin_tag = ai_gm_counter_tag_map($counter_name);
+    $is_builtin = $builtin_tag !== null;
 
     $has_delta = array_key_exists('delta', $body) && $body['delta'] !== null;
     $has_value = array_key_exists('value', $body) && $body['value'] !== null;
@@ -691,9 +697,38 @@ function ai_gm_handle_post_counter($room_id, $character_id) {
             ai_gm_error(500, 'internal_error', 'Failed to load character data');
         }
 
-        $before_raw = (string)$cxml->{$tag};
+        // 現在値の取得: 組込みは char_* タグ、自由名は <tag> CSV から NAME|VALUE を検索
+        if ($is_builtin) {
+            $before_raw = (string)$cxml->{$builtin_tag};
+            $tag_entries = null;  // 自由名 CSV 操作しない
+        } else {
+            // <tag> は 'NAME|VAL^NAME2|VAL2^...' の CSV
+            $tag_source = (string)$cxml->tag;
+            $tag_entries = [];  // array of [name, value] keyed by name
+            if ($tag_source !== '') {
+                foreach (explode('^', $tag_source) as $rec) {
+                    $parts = explode('|', $rec, 2);
+                    if (count($parts) === 2) {
+                        $tag_entries[$parts[0]] = $parts[1];
+                    }
+                }
+            }
+            $before_raw = isset($tag_entries[$counter_name]) ? $tag_entries[$counter_name] : '';
+        }
+
         $before_numeric = is_numeric($before_raw) ? (float)$before_raw : null;
-        if ($before_numeric === null) {
+
+        // 自由名カウンターの新規作成は value 指定時に限定 (delta は既存値が必要)
+        if (!$is_builtin && $before_raw === '' && $has_delta) {
+            $lock->unflock($char_dir);
+            ai_gm_error(404, 'not_found',
+                "Custom counter '$counter_name' does not exist. Use 'value' to create it.",
+                ['counter_name' => $counter_name]
+            );
+        }
+
+        // 既存値が非数値なら 422 (組込み・自由名共通)
+        if ($before_raw !== '' && $before_numeric === null) {
             $lock->unflock($char_dir);
             ai_gm_error(422, 'validation_error',
                 "Current value of $counter_name is not numeric: '$before_raw'",
@@ -701,11 +736,29 @@ function ai_gm_handle_post_counter($room_id, $character_id) {
             );
         }
 
-        $after_numeric = $has_delta ? ($before_numeric + $delta_or_value) : $delta_or_value;
+        // 計算
+        if ($before_numeric === null) {
+            // 新規作成 (自由名 + value 指定のケースのみここに到達)
+            $before_numeric = null;  // null のまま応答には含める
+            $after_numeric = $delta_or_value;
+        } else {
+            $after_numeric = $has_delta ? ($before_numeric + $delta_or_value) : $delta_or_value;
+        }
 
         // 整数に丸める (既存 UI は整数前提)
         $after_int = (int)round($after_numeric);
-        $cxml->{$tag} = (string)$after_int;
+
+        // 保存: 組込みは char_* タグ、自由名は <tag> CSV を再構築
+        if ($is_builtin) {
+            $cxml->{$builtin_tag} = (string)$after_int;
+        } else {
+            $tag_entries[$counter_name] = (string)$after_int;
+            $new_rec = [];
+            foreach ($tag_entries as $n => $v) {
+                $new_rec[] = $n . '|' . $v;
+            }
+            $cxml->tag = implode('^', $new_rec);
+        }
 
         // 保存 (character XML は data.xml と別、classFileLock 下で write)
         $ok = $cxml->asXML($char_file);
