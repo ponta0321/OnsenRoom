@@ -42,6 +42,7 @@ require_once __DIR__ . '/../../s/common/api_gm_store.php';
 require_once __DIR__ . '/../../s/common/api_character_handlers.php';
 require_once __DIR__ . '/../../s/common/api_card_handlers.php';
 require_once __DIR__ . '/../../s/common/api_sidecar_handlers.php';
+require_once __DIR__ . '/../../s/common/api_roll_request_handlers.php';
 require_once __DIR__ . '/../../s/common/ai_gm_event_hook.php';
 
 ai_gm_debug('request.enter', ['method' => $_SERVER['REQUEST_METHOD'] ?? '?', 'uri' => $_SERVER['REQUEST_URI'] ?? '?']);
@@ -177,6 +178,23 @@ try {
     if (preg_match('#^/rooms/([^/]+)/sidecar$#', $path, $m) && $method === 'PUT') {
         ai_gm_handle_put_sidecar($m[1]);
     }
+
+    // ----- 判定要求 (Phase 3.4) -----
+    // 子パス (/answer, /cancel) を先にマッチさせる
+    if (preg_match('#^/rooms/([^/]+)/roll-requests/([^/]+)/answer$#', $path, $m) && $method === 'POST') {
+        ai_gm_handle_post_roll_request_answer($m[1], $m[2]);
+    }
+    if (preg_match('#^/rooms/([^/]+)/roll-requests/([^/]+)/cancel$#', $path, $m) && $method === 'POST') {
+        ai_gm_handle_post_roll_request_cancel($m[1], $m[2]);
+    }
+    if (preg_match('#^/rooms/([^/]+)/roll-requests/([^/]+)$#', $path, $m) && $method === 'GET') {
+        ai_gm_handle_get_roll_request($m[1], $m[2]);
+    }
+    if (preg_match('#^/rooms/([^/]+)/roll-requests$#', $path, $m)) {
+        if ($method === 'POST') ai_gm_handle_post_roll_request($m[1]);
+        if ($method === 'GET')  ai_gm_handle_get_roll_requests($m[1]);
+    }
+
     if (preg_match('#^/rooms/([^/]+)/room-config$#', $path, $m)) {
         if ($method === 'GET')   ai_gm_handle_get_room_config($m[1]);
         if ($method === 'PATCH') ai_gm_handle_patch_room_config($m[1]);

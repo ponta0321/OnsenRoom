@@ -91,7 +91,10 @@ function ai_gm_room_db($room_id, $component) {
 
     $migrations_map = [
         'events'   => [1 => __DIR__ . '/migrations/events_v1.php'],
-        'history'  => [1 => __DIR__ . '/migrations/history_v1.php'],
+        'history'  => [
+            1 => __DIR__ . '/migrations/history_v1.php',
+            2 => __DIR__ . '/migrations/history_v2.php',
+        ],
         'gm_store' => [1 => __DIR__ . '/migrations/gm_store_v1.php'],
     ];
     // Phase 1 時点では meta_v1 のみ実装。他は未実装でも落ちないよう存在チェック
