@@ -44,6 +44,7 @@ require_once __DIR__ . '/../../s/common/api_card_handlers.php';
 require_once __DIR__ . '/../../s/common/api_sidecar_handlers.php';
 require_once __DIR__ . '/../../s/common/api_roll_request_handlers.php';
 require_once __DIR__ . '/../../s/common/api_chapter_handlers.php';
+require_once __DIR__ . '/../../s/common/api_declaration_handlers.php';
 require_once __DIR__ . '/../../s/common/ai_gm_event_hook.php';
 
 ai_gm_debug('request.enter', ['method' => $_SERVER['REQUEST_METHOD'] ?? '?', 'uri' => $_SERVER['REQUEST_URI'] ?? '?']);
@@ -201,6 +202,15 @@ try {
         if ($method === 'POST')   ai_gm_handle_post_chapter($m[1]);
         if ($method === 'GET')    ai_gm_handle_get_chapter($m[1]);
         if ($method === 'DELETE') ai_gm_handle_delete_chapter($m[1]);
+    }
+
+    // ----- 宣言完了 (Phase 3.8) -----
+    // 順序注意: /reset-all を /declarations より先にマッチさせる
+    if (preg_match('#^/rooms/([^/]+)/declarations/reset-all$#', $path, $m) && $method === 'POST') {
+        ai_gm_handle_post_declarations_reset_all($m[1]);
+    }
+    if (preg_match('#^/rooms/([^/]+)/declarations$#', $path, $m) && $method === 'GET') {
+        ai_gm_handle_get_declarations($m[1]);
     }
 
     if (preg_match('#^/rooms/([^/]+)/room-config$#', $path, $m)) {
