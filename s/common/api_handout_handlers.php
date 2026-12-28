@@ -33,8 +33,10 @@ if (!defined('AI_GM_RUNTIME_ENABLED') || !AI_GM_RUNTIME_ENABLED) {
 const AI_GM_HANDOUT_KEY_PREFIX = 'handout:';
 const AI_GM_HANDOUT_VISIBILITY_SET = ['hidden', 'title_only', 'revealed'];
 const AI_GM_HANDOUT_STATUS_SET = ['draft', 'published'];
+const AI_GM_HANDOUT_EDIT_PERMISSION_SET = ['creator_only', 'creator_and_recipients', 'everyone'];
 const AI_GM_HANDOUT_TITLE_MAX = 200;
 const AI_GM_HANDOUT_BODY_MAX = 10000;
+const AI_GM_HANDOUT_PC_LABEL_MAX = 20;
 const AI_GM_HANDOUT_TAG_MAX_LEN = 30;
 const AI_GM_HANDOUT_TAG_MAX_COUNT = 10;
 
@@ -51,24 +53,48 @@ function ai_gm_handout_key($handout_id) {
 }
 
 /**
- * 製作者チェック: 編集/削除/公開を許可してよい actor か判定する。
+ * 編集権限チェック: HO の edit_permission と actor を突き合わせて編集可否を判定。
  *
  * ルール:
  *   - Bearer (pl_proxy なし) = AI GM 視点なら無条件 true (シナリオ運営役特権)
- *   - Cookie session: created_by === "user:" + my_principal なら true
- *   - pl_proxy Bearer: created_by === "user:" + issued_by_participant_id なら true
- *   - それ以外は false
+ *   - edit_permission = "creator_only": created_by === actor のみ
+ *   - edit_permission = "creator_and_recipients":
+ *       created_by === actor OR actor が "user:<pid>" で pid が recipients に含まれる
+ *   - edit_permission = "everyone": Cookie/pl_proxy で認証済みなら全員可
+ *   - 未知の edit_permission は creator_only にフォールバック
  *
  * @param array $record HO レコード
  * @param string $actor "user:xxx" or "ai_gm:xxx" 形式
  * @param bool $is_ai_gm_bearer AI GM 視点 Bearer か (true なら無条件通過)
  * @return bool
  */
-function ai_gm_handout_actor_is_creator($record, $actor, $is_ai_gm_bearer) {
+function ai_gm_handout_actor_can_edit($record, $actor, $is_ai_gm_bearer) {
     if ($is_ai_gm_bearer) return true;
     $created_by = isset($record['created_by']) ? (string)$record['created_by'] : '';
-    if ($created_by === '') return false;
-    return $created_by === $actor;
+    $edit_perm  = isset($record['edit_permission']) ? (string)$record['edit_permission'] : 'creator_only';
+    if ($created_by !== '' && $created_by === $actor) return true;
+
+    if ($edit_perm === 'everyone') {
+        // Cookie / pl_proxy なら actor は非空のはず
+        return $actor !== '';
+    }
+    if ($edit_perm === 'creator_and_recipients') {
+        // actor が "user:<pid>" なら pid が recipients に含まれるか判定
+        if (strpos($actor, 'user:') !== 0) return false;
+        $my_pid = substr($actor, 5);
+        $recipients = isset($record['recipients']) && is_array($record['recipients']) ? $record['recipients'] : [];
+        return in_array($my_pid, $recipients, true);
+    }
+    // creator_only (default)
+    return false;
+}
+
+/**
+ * 旧 API 互換のエイリアス (呼び出し側削減のため残置)。
+ * 新規コードは ai_gm_handout_actor_can_edit を使うこと。
+ */
+function ai_gm_handout_actor_is_creator($record, $actor, $is_ai_gm_bearer) {
+    return ai_gm_handout_actor_can_edit($record, $actor, $is_ai_gm_bearer);
 }
 
 /**
@@ -147,21 +173,28 @@ function ai_gm_handout_validate($body, $partial = false) {
         $out['status'] = 'published';
     }
 
-    // pc_slot
-    if (array_key_exists('pc_slot', $body) && $body['pc_slot'] !== null) {
-        $slot = $body['pc_slot'];
-        if (!is_int($slot) && !ctype_digit((string)$slot)) {
-            ai_gm_error(400, 'validation_error', 'PC 番号は整数で指定してください。');
+    // edit_permission
+    if (array_key_exists('edit_permission', $body)) {
+        $ep = (string)$body['edit_permission'];
+        if (!in_array($ep, AI_GM_HANDOUT_EDIT_PERMISSION_SET, true)) {
+            ai_gm_error(400, 'validation_error', '編集権限の指定が正しくありません。');
         }
-        $slot = (int)$slot;
-        if ($slot < 1 || $slot > 20) {
-            ai_gm_error(400, 'validation_error', 'PC 番号は 1〜20 の範囲で指定してください。');
-        }
-        $out['pc_slot'] = $slot;
-    } elseif (array_key_exists('pc_slot', $body)) {
-        $out['pc_slot'] = null;
+        $out['edit_permission'] = $ep;
     } elseif (!$partial) {
-        $out['pc_slot'] = null;
+        $out['edit_permission'] = 'creator_only';
+    }
+
+    // pc_label (旧 pc_slot のリプレース、自由文字列)
+    if (array_key_exists('pc_label', $body) && $body['pc_label'] !== null && $body['pc_label'] !== '') {
+        $label = trim((string)$body['pc_label']);
+        if (mb_strlen($label) > AI_GM_HANDOUT_PC_LABEL_MAX) {
+            ai_gm_error(400, 'validation_error', 'PC ラベルは ' . AI_GM_HANDOUT_PC_LABEL_MAX . ' 文字以内にしてください。');
+        }
+        $out['pc_label'] = $label;
+    } elseif (array_key_exists('pc_label', $body)) {
+        $out['pc_label'] = null;
+    } elseif (!$partial) {
+        $out['pc_label'] = null;
     }
 
     // tags
@@ -268,7 +301,8 @@ function ai_gm_handout_project_for($record, $me) {
         'recipients'     => $recipients,
         'visibility'     => $visibility,
         'status'         => $status,
-        'pc_slot'        => $record['pc_slot'] ?? null,
+        'pc_label'       => $record['pc_label'] ?? null,
+        'edit_permission' => $record['edit_permission'] ?? 'creator_only',
         'attachments'    => $record['attachments'] ?? [],
         'tags'           => $record['tags'] ?? [],
         'scene_id'       => $record['scene_id'] ?? null,
@@ -284,6 +318,10 @@ function ai_gm_handout_project_for($record, $me) {
         'read_at'        => $read_at,
         'body_visible'   => $show_body,
     ];
+    // 編集可否を projection に含める (UI でボタン表示判定に使う)
+    // actor は参加者視点なら "user:" + $me、AI GM 視点なら ai_gm 扱い
+    $actor_for_edit = $is_ai_gm_view ? '' : ('user:' . $me);
+    $out['can_edit'] = ai_gm_handout_actor_can_edit($record, $actor_for_edit, $is_ai_gm_view);
     // AI GM 視点では全員の read_receipts も含める (シナリオ進行の判断材料)
     if ($is_ai_gm_view) {
         $out['read_receipts'] = empty($receipts_arr) ? (object)[] : $receipts_arr;
@@ -317,13 +355,11 @@ function ai_gm_handout_load_all($pdo) {
         $v = json_decode($row['value_json'], true);
         if (is_array($v)) $out[] = $v;
     }
-    // order 昇順 → pc_slot 昇順 (null 最後) → created_at 昇順
+    // order 昇順 → created_at 昇順
+    // (pc_label は自由文字列ラベルで、ソート基準にはしない)
     usort($out, function($a, $b){
         $oa = $a['order'] ?? 0; $ob = $b['order'] ?? 0;
         if ($oa !== $ob) return $oa <=> $ob;
-        $pa = $a['pc_slot'] ?? PHP_INT_MAX;
-        $pb = $b['pc_slot'] ?? PHP_INT_MAX;
-        if ($pa !== $pb) return $pa <=> $pb;
         return strcmp($a['created_at'] ?? '', $b['created_at'] ?? '');
     });
     return $out;
@@ -395,12 +431,13 @@ function ai_gm_handle_post_handout($room_id) {
     }
 
     $event_seq = ai_gm_hook_event($room_id, 'handout_created', $actor_info['actor'], [
-        'handout_id' => $handout_id,
-        'title'      => $record['title'],
-        'recipients' => $record['recipients'],
-        'visibility' => $record['visibility'],
-        'status'     => $record['status'],
-        'actor_mode' => $actor_info['actor_mode'],
+        'handout_id'      => $handout_id,
+        'title'           => $record['title'],
+        'recipients'      => $record['recipients'],
+        'visibility'      => $record['visibility'],
+        'status'          => $record['status'],
+        'edit_permission' => $record['edit_permission'],
+        'actor_mode'      => $actor_info['actor_mode'],
     ]);
 
     // 作成者視点で返す
@@ -496,12 +533,12 @@ function ai_gm_handle_patch_handout($room_id, $handout_id) {
             $pdo->exec('ROLLBACK'); $in_tx = false;
             ai_gm_error(404, 'not_found', '対象のハンドアウトが見つかりません。');
         }
-        // 製作者ロック: created_by と actor が一致しない (かつ AI GM 視点でない) 場合は 403
+        // 編集権限チェック (edit_permission に従う): AI GM Bearer は特権で通過
         $is_pl_proxy = is_array($auth['scopes'] ?? null) && in_array('pl_proxy', $auth['scopes'], true);
         $is_ai_gm_bearer = !$is_pl_proxy;
-        if (!ai_gm_handout_actor_is_creator($rec, $actor_info['actor'], $is_ai_gm_bearer)) {
+        if (!ai_gm_handout_actor_can_edit($rec, $actor_info['actor'], $is_ai_gm_bearer)) {
             $pdo->exec('ROLLBACK'); $in_tx = false;
-            ai_gm_error(403, 'forbidden_not_creator', 'このハンドアウトは製作者のみ編集できます。');
+            ai_gm_error(403, 'forbidden_edit', 'このハンドアウトを編集する権限がありません。');
         }
         $changed = array_keys($data);
         $now = date('c');
@@ -556,12 +593,12 @@ function ai_gm_handle_delete_handout($room_id, $handout_id) {
             $pdo->exec('ROLLBACK'); $in_tx = false;
             ai_gm_error(404, 'not_found', '対象のハンドアウトが見つかりません。');
         }
-        // 製作者ロック
+        // 編集権限チェック (削除は編集権限と同じルール)
         $is_pl_proxy = is_array($auth['scopes'] ?? null) && in_array('pl_proxy', $auth['scopes'], true);
         $is_ai_gm_bearer = !$is_pl_proxy;
-        if (!ai_gm_handout_actor_is_creator($rec, $actor_info['actor'], $is_ai_gm_bearer)) {
+        if (!ai_gm_handout_actor_can_edit($rec, $actor_info['actor'], $is_ai_gm_bearer)) {
             $pdo->exec('ROLLBACK'); $in_tx = false;
-            ai_gm_error(403, 'forbidden_not_creator', 'このハンドアウトは製作者のみ削除できます。');
+            ai_gm_error(403, 'forbidden_edit', 'このハンドアウトを削除する権限がありません。');
         }
         $del = $pdo->prepare('DELETE FROM kv WHERE key = ?');
         $del->execute([ai_gm_handout_key($handout_id)]);
@@ -624,12 +661,12 @@ function ai_gm_handle_post_handout_reveal($room_id, $handout_id) {
             $pdo->exec('ROLLBACK'); $in_tx = false;
             ai_gm_error(404, 'not_found', '対象のハンドアウトが見つかりません。');
         }
-        // 製作者ロック
+        // 編集権限チェック (公開/回収も編集権限と同じルール)
         $is_pl_proxy = is_array($auth['scopes'] ?? null) && in_array('pl_proxy', $auth['scopes'], true);
         $is_ai_gm_bearer = !$is_pl_proxy;
-        if (!ai_gm_handout_actor_is_creator($rec, $actor_info['actor'], $is_ai_gm_bearer)) {
+        if (!ai_gm_handout_actor_can_edit($rec, $actor_info['actor'], $is_ai_gm_bearer)) {
             $pdo->exec('ROLLBACK'); $in_tx = false;
-            ai_gm_error(403, 'forbidden_not_creator', 'このハンドアウトは製作者のみ公開/回収できます。');
+            ai_gm_error(403, 'forbidden_edit', 'このハンドアウトを公開/回収する権限がありません。');
         }
         $now = date('c');
         $new = $rec;

@@ -119,7 +119,7 @@
             var cls = 'ho_item';
             if (h.is_for_me && h.body_visible && !h.read_at) cls += ' ho_unread';
             if (h.status === 'draft') cls += ' ho_draft';
-            var pcLabel = (h.pc_slot !== null && h.pc_slot !== undefined) ? ('PC' + h.pc_slot) : '';
+            var pcLabel = (h.pc_label !== null && h.pc_label !== undefined && h.pc_label !== '') ? h.pc_label : '';
             var destLabel = (!h.recipients || h.recipients.length === 0)
                 ? '全員宛'
                 : (h.is_for_me ? 'あなた宛' : '他プレイヤー宛');
@@ -179,8 +179,8 @@
                      : '本文公開';
         var html = '<div class="ho_detail_head">';
         html += '<button type="button" onclick="aiGmHandoutBackToList();">← 一覧へ戻る</button>';
-        // 製作者のみ編集/公開/回収/削除ボタンを表示 (サーバ側も 403 で防御)
-        if (h.is_creator) {
+        // can_edit (サーバが edit_permission と自分を照合して判定) のときのみボタン表示
+        if (h.can_edit) {
             html += '<button type="button" onclick="aiGmHandoutOpenEditor(\'' + escapeHtml(h.handout_id) + '\');">編集</button>';
             if (h.visibility !== 'revealed') {
                 html += '<button type="button" class="ho_btn_primary" onclick="aiGmHandoutReveal(\'' + escapeHtml(h.handout_id) + '\', true);">公開</button>';
@@ -189,14 +189,21 @@
             }
             html += '<button type="button" class="ho_btn_danger" onclick="aiGmHandoutDelete(\'' + escapeHtml(h.handout_id) + '\');">削除</button>';
         } else {
-            html += '<span class="ho_readonly_note">閲覧のみ (製作者のみ編集可)</span>';
+            var permLabel = (h.edit_permission === 'everyone') ? '全員編集可'
+                          : (h.edit_permission === 'creator_and_recipients') ? '製作者 + 宛先が編集可'
+                          : '製作者のみ編集可';
+            html += '<span class="ho_readonly_note">閲覧のみ (' + escapeHtml(permLabel) + ')</span>';
         }
         html += '</div>';
         html += '<h3 class="ho_detail_title">' + escapeHtml(h.title) + '</h3>';
         html += '<div class="ho_detail_meta">';
-        if (h.pc_slot) html += '<span>PC' + escapeHtml(h.pc_slot) + '</span>';
+        if (h.pc_label) html += '<span>' + escapeHtml(h.pc_label) + '</span>';
         html += '<span>' + escapeHtml(destLabel) + '</span>';
         html += '<span>' + escapeHtml(visLabel) + '</span>';
+        var epLabel = (h.edit_permission === 'everyone') ? '編集:全員'
+                    : (h.edit_permission === 'creator_and_recipients') ? '編集:製作者+宛先'
+                    : '編集:製作者のみ';
+        html += '<span>' + escapeHtml(epLabel) + '</span>';
         if (h.status === 'draft') html += '<span class="ho_badge_draft">下書き</span>';
         html += '</div>';
         if (h.body_visible) {
@@ -253,7 +260,7 @@
         var h = handout_id ? _handouts.find(function(x){ return x.handout_id === handout_id; }) : null;
         var cur = h || {
             title: '', body: '', recipients: [], visibility: 'revealed',
-            status: 'published', pc_slot: null, tags: [],
+            status: 'published', edit_permission: 'creator_only', pc_label: '', tags: [],
         };
         var recipSet = {};
         (cur.recipients || []).forEach(function(p){ recipSet[p] = true; });
@@ -291,7 +298,20 @@
             html += '<option value="' + p[0] + '"' + sel + '>' + escapeHtml(p[1]) + '</option>';
         });
         html += '</select></label>';
-        html += '<label>PC 番号 (任意、1-20) <input type="number" id="ho_edit_pcslot" min="1" max="20" value="' + (cur.pc_slot || '') + '" /></label>';
+        html += '<label>編集権限 <small>(誰が内容を変更できるか)</small>';
+        html += '<select id="ho_edit_permission">';
+        var curEp = cur.edit_permission || 'creator_only';
+        [
+            ['creator_only', '製作者のみ (推奨、秘密 HO に)'],
+            ['creator_and_recipients', '製作者 + 宛先 (宛先 PL も追記可)'],
+            ['everyone', '全員編集可 (ルール表・公開情報向け)']
+        ].forEach(function(p){
+            var sel = (curEp === p[0]) ? ' selected' : '';
+            html += '<option value="' + p[0] + '"' + sel + '>' + escapeHtml(p[1]) + '</option>';
+        });
+        html += '</select></label>';
+        html += '<label>PC ラベル (任意) <small>例: PC1、探索者A、刑事マコト</small>';
+        html += '<input type="text" id="ho_edit_pclabel" maxlength="20" value="' + escapeHtml(cur.pc_label || '') + '" /></label>';
         html += '<label>タグ (カンマ区切り) <input type="text" id="ho_edit_tags" value="' + escapeHtml((cur.tags || []).join(', ')) + '" /></label>';
         html += '<div class="ho_editor_actions">';
         html += '<button type="button" class="ho_btn_primary" onclick="aiGmHandoutSave();">' + (handout_id ? '保存' : '作成') + '</button>';
@@ -310,8 +330,9 @@
         var body  = (document.getElementById('ho_edit_body')  || {}).value || '';
         var vis   = (document.getElementById('ho_edit_vis')   || {}).value || 'revealed';
         var status= (document.getElementById('ho_edit_status')|| {}).value || 'published';
-        var pcSlotRaw = (document.getElementById('ho_edit_pcslot') || {}).value;
-        var pcSlot = (pcSlotRaw === '' || pcSlotRaw === null || pcSlotRaw === undefined) ? null : parseInt(pcSlotRaw, 10);
+        var editPerm = (document.getElementById('ho_edit_permission') || {}).value || 'creator_only';
+        var pcLabelRaw = (document.getElementById('ho_edit_pclabel') || {}).value || '';
+        var pcLabel = pcLabelRaw.trim();
         var tagsRaw = (document.getElementById('ho_edit_tags') || {}).value || '';
         var tags = tagsRaw.split(',').map(function(s){ return s.trim(); }).filter(function(s){ return s !== ''; });
         var recipients = [];
@@ -324,7 +345,8 @@
             recipients: recipients,
             visibility: vis,
             status: status,
-            pc_slot: isNaN(pcSlot) ? null : pcSlot,
+            edit_permission: editPerm,
+            pc_label: pcLabel === '' ? null : pcLabel,
             tags: tags,
         };
     }

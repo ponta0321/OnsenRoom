@@ -76,11 +76,11 @@ try {
             $pdo->exec('ROLLBACK'); $in_tx = false;
             http_response_code(404); echo json_encode(['code' => 'not_found']); exit;
         }
-        // 製作者ロック: Cookie セッションは常に参加者視点 (AI GM Bearer ではない)
-        if (!ai_gm_handout_actor_is_creator($rec, 'user:' . $my_principal, false)) {
+        // 編集権限チェック: Cookie セッションは常に参加者視点 (AI GM Bearer ではない)
+        if (!ai_gm_handout_actor_can_edit($rec, 'user:' . $my_principal, false)) {
             $pdo->exec('ROLLBACK'); $in_tx = false;
             http_response_code(403);
-            echo json_encode(['code' => 'forbidden_not_creator', 'message' => 'このハンドアウトは製作者のみ編集できます。']);
+            echo json_encode(['code' => 'forbidden_edit', 'message' => 'このハンドアウトを編集する権限がありません。']);
             exit;
         }
         $new = array_merge($rec, $data);
@@ -124,11 +124,12 @@ try {
 
         try {
             ai_gm_hook_event($room_id, 'handout_created', 'user:' . $my_principal, [
-                'handout_id' => $handout_id,
-                'title'      => $record['title'],
-                'recipients' => $record['recipients'],
-                'visibility' => $record['visibility'],
-                'status'     => $record['status'],
+                'handout_id'      => $handout_id,
+                'title'           => $record['title'],
+                'recipients'      => $record['recipients'],
+                'visibility'      => $record['visibility'],
+                'status'          => $record['status'],
+                'edit_permission' => $record['edit_permission'],
                 'actor_mode' => 'cookie_session',
             ]);
         } catch (Throwable $e) {
