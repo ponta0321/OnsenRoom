@@ -173,6 +173,10 @@ try {
     if (preg_match('#^/rooms/([^/]+)/map$#', $path, $m) && $method === 'GET') {
         ai_gm_handle_get_map($m[1]);
     }
+    // PUT /rooms/{id}/sidecar?image=<url> サイドカー JSON の後付書換 (feature.locked 等)
+    if (preg_match('#^/rooms/([^/]+)/sidecar$#', $path, $m) && $method === 'PUT') {
+        ai_gm_handle_put_sidecar($m[1]);
+    }
     if (preg_match('#^/rooms/([^/]+)/room-config$#', $path, $m)) {
         if ($method === 'GET')   ai_gm_handle_get_room_config($m[1]);
         if ($method === 'PATCH') ai_gm_handle_patch_room_config($m[1]);

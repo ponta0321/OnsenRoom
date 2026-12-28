@@ -373,3 +373,114 @@ function ai_gm_handle_get_map_cell($room_id) {
         'features'  => $matched_features,
     ]);
 }
+
+// -----------------------------------------------------------------------------
+// PUT /rooms/{room_id}/sidecar?image=<url_or_path>
+//
+// 画像に紐付くサイドカー JSON を後付で全置換する (feature.locked 等の状態更新用途)。
+// 書込スコープ: write または pl_proxy。
+//
+// クエリ:
+//   image (必須): 対象画像の URL or 相対パス (ai_gm_resolve_image_path で解決)
+//
+// ボディ (application/json):
+//   { "format_version": 1, "kind": "mapsheet", ... }  // 全体を上書き
+//   format_version と kind は必須。1MB 上限。
+//
+// 画像フィールドは実ファイル名で強制上書き (POST /board/background と同じ挙動)。
+//
+// レスポンス 200:
+//   { "metadata_written": "mc_1.json", "bytes": N, "image": "mc_1.png" }
+// -----------------------------------------------------------------------------
+
+function ai_gm_handle_put_sidecar($room_id) {
+    $auth = ai_gm_require_write_auth($room_id, 'PUT', '/rooms/' . $room_id . '/sidecar');
+    $actor_info = ai_gm_resolve_actor($auth, null);
+
+    $image_q = isset($_GET['image']) ? (string)$_GET['image'] : '';
+    if ($image_q === '') {
+        ai_gm_error(400, 'validation_error', 'query param "image" is required');
+    }
+    if (strlen($image_q) > 1024) {
+        ai_gm_error(400, 'validation_error', 'image path too long (max 1024)');
+    }
+
+    // 画像パス解決 (ルーム内アップロード画像 or /images/... の共有画像)
+    $image_path = ai_gm_resolve_image_path($image_q);
+    if ($image_path === null) {
+        ai_gm_error(404, 'image_not_found',
+            'image not resolvable (not on this domain or file missing)',
+            ['image' => $image_q]);
+    }
+
+    // セキュリティ: サーバ側で realpath をとって DIR_ROOT 配下か確認
+    $real = realpath($image_path);
+    $root = realpath(DIR_ROOT);
+    if ($real === false || $root === false || strncmp($real, $root, strlen($root)) !== 0) {
+        ai_gm_error(403, 'forbidden', 'image path escapes DIR_ROOT');
+    }
+
+    // ルーム内画像の場合は所属ルームも検証 (他ルーム画像への書込防止)
+    $room_dir_real = realpath(DIR_ROOT . 'r/n/' . $room_id);
+    $in_shared = strncmp($real, realpath(DIR_ROOT . 'images') ?: '/__none__', strlen(realpath(DIR_ROOT . 'images') ?: '/__none__')) === 0;
+    if (!$in_shared) {
+        // ルーム内画像のみ許可。他ルームの画像を触れないようにする
+        if ($room_dir_real === false || strncmp($real, $room_dir_real, strlen($room_dir_real)) !== 0) {
+            ai_gm_error(403, 'forbidden', 'image not owned by this room');
+        }
+    }
+
+    // リクエストボディ (全置換 JSON)
+    $raw = file_get_contents('php://input');
+    $body = json_decode($raw, true);
+    if (!is_array($body)) {
+        ai_gm_error(400, 'validation_error', 'JSON object body required');
+    }
+    if (!isset($body['format_version']) || !isset($body['kind'])) {
+        ai_gm_error(400, 'validation_error',
+            'metadata must contain format_version and kind');
+    }
+
+    // image フィールドは実ファイル名で強制上書き (改ざん防止)
+    $body['image'] = basename($image_path);
+
+    $encoded = json_encode($body, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+    if ($encoded === false) {
+        ai_gm_error(400, 'validation_error', 'JSON encode failed');
+    }
+    if (strlen($encoded) > 1048576) {
+        ai_gm_error(413, 'metadata_too_large',
+            'sidecar JSON exceeds 1MB', ['bytes' => strlen($encoded)]);
+    }
+
+    // サイドカー path (image と同ディレクトリ・同ベース名)
+    $base = pathinfo($image_path, PATHINFO_FILENAME);
+    $dir  = dirname($image_path);
+    $sidecar_path = $dir . DIRECTORY_SEPARATOR . $base . '.json';
+
+    // 書込は atomic に (tmp → rename)
+    $tmp = $sidecar_path . '.tmp' . bin2hex(random_bytes(4));
+    if (file_put_contents($tmp, $encoded) === false) {
+        ai_gm_error(500, 'write_failed', 'failed to write sidecar JSON');
+    }
+    if (!@rename($tmp, $sidecar_path)) {
+        @unlink($tmp);
+        ai_gm_error(500, 'write_failed', 'failed to finalize sidecar JSON');
+    }
+
+    $event_seq = ai_gm_hook_event($room_id, 'sidecar_updated', $actor_info['actor'], [
+        'image'            => basename($image_path),
+        'sidecar'          => basename($sidecar_path),
+        'kind'             => (string)$body['kind'],
+        'bytes'            => strlen($encoded),
+        'actor_mode'       => $actor_info['actor_mode'],
+    ]);
+
+    ai_gm_json_response(200, [
+        'metadata_written' => basename($sidecar_path),
+        'image'            => basename($image_path),
+        'bytes'            => strlen($encoded),
+        'kind'             => (string)$body['kind'],
+        'seq'              => $event_seq,
+    ]);
+}
