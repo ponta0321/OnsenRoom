@@ -44,6 +44,22 @@ PL は何もせず、ホストだけに「AI GM」タブが見える。
         });
     }
 
+    // aiGmFetch レスポンス ({status, body}) から _userCode 付き Error を作る。
+    // success フラグが true なら null を返して catch を発火させない。
+    function panelErr(r){
+        var e = new Error('server');
+        e._userCode = (r && r.body && r.body.code) ? r.body.code : null;
+        e._httpStatus = r ? r.status : 0;
+        return e;
+    }
+    function alertPanelError(r, opName){
+        alert(window.aiGmErrorMessage(panelErr(r), { op: opName, context: 'ai_gm_host' }));
+    }
+    function alertNetworkError(opName){
+        // fetch 自体の reject (オフライン等): _userCode undefined にする
+        alert(window.aiGmErrorMessage(new Error('network'), { op: opName, context: 'ai_gm_host' }));
+    }
+
     // ---------- ステータス取得 ----------
     window.aiGmRefreshStatus = function(){
         if (!isHost) return;
@@ -93,12 +109,13 @@ PL は何もせず、ホストだけに「AI GM」タブが見える。
                         alert('AI GM を有効化しました。');
                         aiGmRefreshTokenList();
                     } else {
-                        alert('同意待ち: ' + ((r.body && r.body.pending_consents) ? r.body.pending_consents.join(', ') : '参加者'));
+                        var pending = (r.body && r.body.pending_consents) ? r.body.pending_consents.join(', ') : '参加者';
+                        alert('同意待ちです。\n\n以下の参加者に同意ダイアログを送りました。回答が揃うまで有効化は完了しません:\n' + pending);
                     }
                 } else {
-                    alert('エラー: ' + (r.body && r.body.message ? r.body.message : r.status));
+                    alertPanelError(r, 'AI GM の有効化');
                 }
-            }).catch(function(e){ alert('通信エラー: ' + e); });
+            }).catch(function(){ alertNetworkError('AI GM の有効化'); });
     };
 
     // ---------- 無効化 ----------
@@ -111,9 +128,9 @@ PL は何もせず、ホストだけに「AI GM」タブが見える。
                     aiGmSetUI({ enabled: false, paused: false });
                     alert('AI GM を無効化しました。');
                 } else {
-                    alert('エラー: ' + (r.body && r.body.message ? r.body.message : r.status));
+                    alertPanelError(r, 'AI GM の無効化');
                 }
-            }).catch(function(e){ alert('通信エラー: ' + e); });
+            }).catch(function(){ alertNetworkError('AI GM の無効化'); });
     };
 
     // ---------- 一時停止 ----------
@@ -123,9 +140,9 @@ PL は何もせず、ホストだけに「AI GM」タブが見える。
                 if (r.status === 200) {
                     aiGmSetUI({ enabled: true, paused: !!paused });
                 } else {
-                    alert('エラー: ' + (r.body && r.body.message ? r.body.message : r.status));
+                    alertPanelError(r, paused ? 'AI GM の一時停止' : 'AI GM の再開');
                 }
-            }).catch(function(e){ alert('通信エラー: ' + e); });
+            }).catch(function(){ alertNetworkError(paused ? 'AI GM の一時停止' : 'AI GM の再開'); });
     };
 
     // ---------- トークン発行 ----------
@@ -146,9 +163,9 @@ PL は何もせず、ホストだけに「AI GM」タブが見える。
                     }
                     aiGmRefreshTokenList();
                 } else {
-                    alert('発行失敗: ' + (r.body && r.body.message ? r.body.message : r.status));
+                    alertPanelError(r, 'トークンの発行');
                 }
-            }).catch(function(e){ alert('通信エラー: ' + e); });
+            }).catch(function(){ alertNetworkError('トークンの発行'); });
     };
 
     // ---------- トークン一覧 ----------
@@ -196,9 +213,10 @@ PL は何もせず、ホストだけに「AI GM」タブが見える。
                 if (r.status === 204) {
                     aiGmRefreshTokenList();
                 } else {
-                    alert('失効失敗: ' + (r.body && r.body.message ? r.body.message : r.status));
+                    alertPanelError(r, 'トークンの失効');
                 }
-            });
+            })
+            .catch(function(){ alertNetworkError('トークンの失効'); });
     };
 
     // ---------- §1.27 参加者リストに「GM (AI)」表示 ----------

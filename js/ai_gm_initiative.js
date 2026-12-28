@@ -119,27 +119,8 @@ AI GM 無効ルームでは何も表示しない。
     // ------------------------------------------------------------------
     // Cookie セッション経由でボタン操作 (次 / R=1 / 終了)
     // AI GM 有効化を要求せず、既存の HP/MHP 等と同じフラット権限で動作する。
+    // エラーメッセージ変換は共通ヘルパ window.aiGmErrorMessage (ai_gm_errors.js) に委譲。
     // ------------------------------------------------------------------
-    // サーバ側 code をユーザ向けの「何をすれば直るか」メッセージに変換
-    function userMessageFor(code, opName){
-        switch (code) {
-            case 'no_participants':
-                return 'イニシアチブの値が入ったキャラがいません。\n\nキャラ一覧の「イニ」欄に少なくとも 1 人のキャラの値を入力してから、もう一度お試しください。';
-            case 'lock_busy':
-                return 'ほかの操作と処理が重なりました。\n数秒待ってからもう一度お試しください。';
-            case 'unauthorized':
-                return 'ルームのセッションが切れています。\nページを再読み込みして、もう一度入室してください。';
-            case 'not_found':
-                return 'ルーム情報が見つかりません。\nページを再読み込みしてください。';
-            case 'validation_error':
-                return '入力内容に問題がありました。\nページを再読み込みしてからもう一度お試しください。';
-            case 'internal_error':
-                return 'サーバで予期しないエラーが発生しました。\nしばらく待ってからもう一度お試しください。';
-            default:
-                return (opName || '操作') + 'に失敗しました。\nしばらく待ってからもう一度お試しください。';
-        }
-    }
-
     function callInitiativeExe(exeName, body, opName){
         var rid = roomId();
         if (!rid) return;
@@ -148,24 +129,10 @@ AI GM 無効ルームでは何も表示しない。
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body || {}),
         })
-        .then(function(r){
-            if (r.status === 200) return r.json();
-            return r.text().then(function(t){
-                var code = null;
-                try { var j = JSON.parse(t); code = j && j.code; } catch(_){}
-                var err = new Error('server');
-                err._userCode = code;
-                throw err;
-            });
-        })
+        .then(function(r){ return window.aiGmThrowIfError(r, [200]); })
         .then(function(){ fetchState(); })
         .catch(function(e){
-            if (e && e._userCode !== undefined) {
-                alert(userMessageFor(e._userCode, opName));
-            } else {
-                // ネットワーク断・JSON パース不能等
-                alert((opName || '操作') + 'できませんでした。\n通信状態を確認して、もう一度お試しください。');
-            }
+            alert(window.aiGmErrorMessage(e, { op: opName, context: 'initiative' }));
         });
     }
 

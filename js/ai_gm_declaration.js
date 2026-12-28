@@ -66,39 +66,11 @@ Cookie セッション認証、キャラ単位 API (char_id 必須)。
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ char_id: charId, done: want }),
         })
-          .then(function(r){
-              if (r.status === 200) return r.json();
-              return r.text().then(function(t){
-                  var code = null;
-                  try { var j = JSON.parse(t); code = j && j.code; } catch(_){}
-                  var err = new Error('server');
-                  err._userCode = code;
-                  throw err;
-              });
-          })
+          .then(function(r){ return window.aiGmThrowIfError(r, [200]); })
           .then(function(j){ _myDecl[charId] = !!j.done; })
           .catch(function(e){
               if (cb) cb.checked = !want;
-              var msg;
-              switch (e && e._userCode) {
-                  case 'character_not_found':
-                      msg = '対象のキャラが見つかりませんでした。\nページを再読み込みしてもう一度お試しください。';
-                      break;
-                  case 'unauthorized':
-                      msg = 'ルームのセッションが切れています。\nページを再読み込みして、もう一度入室してください。';
-                      break;
-                  case 'validation_error':
-                      msg = '入力内容に問題がありました。\nページを再読み込みしてからもう一度お試しください。';
-                      break;
-                  case 'internal_error':
-                      msg = 'サーバで予期しないエラーが発生しました。\nしばらく待ってからもう一度お試しください。';
-                      break;
-                  default:
-                      msg = (e && e._userCode !== undefined)
-                          ? '宣言完了の切替に失敗しました。\nしばらく待ってからもう一度お試しください。'
-                          : '通信に失敗しました。\n通信状態を確認して、もう一度お試しください。';
-              }
-              alert(msg);
+              alert(window.aiGmErrorMessage(e, { op: '宣言完了の切替', context: 'declaration' }));
           });
     }
     window.aiGmDeclToggle2 = aiGmDeclToggle2;
