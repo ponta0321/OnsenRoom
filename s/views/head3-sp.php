@@ -10,13 +10,13 @@
 <script type="text/javascript" charset="UTF-8" src="<?=URL_ROOT;?>js/dom.js?2026103104"></script>
 <script type="text/javascript" charset="UTF-8" src="<?=URL_ROOT;?>js/draggable.js?2026103104"></script>
 <script type="text/javascript" charset="UTF-8" src="<?=URL_ROOT;?>js/const.js?2026122906"></script>
-<script type="text/javascript" charset="UTF-8" src="<?=URL_ROOT;?>js/ai_gm_errors.js?2026122910"></script>
+<script type="text/javascript" charset="UTF-8" src="<?=URL_ROOT;?>js/ai_gm_errors.js?2026122911"></script>
 <script type="text/javascript" charset="UTF-8" src="<?=URL_ROOT;?>js/ai_gm_panel.js?2026122908"></script>
 <script type="text/javascript" charset="UTF-8" src="<?=URL_ROOT;?>js/ai_gm_roll_request.js?2026122801"></script>
 <script type="text/javascript" charset="UTF-8" src="<?=URL_ROOT;?>js/ai_gm_chapter.js?2026122801"></script>
 <script type="text/javascript" charset="UTF-8" src="<?=URL_ROOT;?>js/ai_gm_declaration.js?2026122908"></script>
 <script type="text/javascript" charset="UTF-8" src="<?=URL_ROOT;?>js/ai_gm_initiative.js?2026122908"></script>
-<script type="text/javascript" charset="UTF-8" src="<?=URL_ROOT;?>js/ai_gm_handout.js?2026122910"></script>
+<script type="text/javascript" charset="UTF-8" src="<?=URL_ROOT;?>js/ai_gm_handout.js?2026122911"></script>
 <script>
 <?='var original_saver_time='.(time()*1000).';';?>
 var original_client_time=new Date().getTime();

@@ -1997,6 +1997,12 @@ textarea:focus{
     color: #fff;
     border: 1px solid #a22;
 }
+.ho_readonly_note {
+    color: #666;
+    font-size: 11px;
+    font-style: italic;
+    padding: 3px 8px;
+}
 .ho_detail_title {
     font-size: 16px;
     margin: 4px 0;

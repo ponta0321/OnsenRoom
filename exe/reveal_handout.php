@@ -72,6 +72,13 @@ try {
         $pdo->exec('ROLLBACK'); $in_tx = false;
         http_response_code(404); echo json_encode(['code' => 'not_found']); exit;
     }
+    // 製作者ロック
+    if (!ai_gm_handout_actor_is_creator($rec, 'user:' . $my_principal, false)) {
+        $pdo->exec('ROLLBACK'); $in_tx = false;
+        http_response_code(403);
+        echo json_encode(['code' => 'forbidden_not_creator', 'message' => 'このハンドアウトは製作者のみ公開/回収できます。']);
+        exit;
+    }
     $now = date('c');
     $new = $rec;
     $new['visibility'] = $want_revealed ? 'revealed' : 'hidden';

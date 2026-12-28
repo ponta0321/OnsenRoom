@@ -51,6 +51,27 @@ function ai_gm_handout_key($handout_id) {
 }
 
 /**
+ * 製作者チェック: 編集/削除/公開を許可してよい actor か判定する。
+ *
+ * ルール:
+ *   - Bearer (pl_proxy なし) = AI GM 視点なら無条件 true (シナリオ運営役特権)
+ *   - Cookie session: created_by === "user:" + my_principal なら true
+ *   - pl_proxy Bearer: created_by === "user:" + issued_by_participant_id なら true
+ *   - それ以外は false
+ *
+ * @param array $record HO レコード
+ * @param string $actor "user:xxx" or "ai_gm:xxx" 形式
+ * @param bool $is_ai_gm_bearer AI GM 視点 Bearer か (true なら無条件通過)
+ * @return bool
+ */
+function ai_gm_handout_actor_is_creator($record, $actor, $is_ai_gm_bearer) {
+    if ($is_ai_gm_bearer) return true;
+    $created_by = isset($record['created_by']) ? (string)$record['created_by'] : '';
+    if ($created_by === '') return false;
+    return $created_by === $actor;
+}
+
+/**
  * 配列を受け取り、HO スキーマに正規化して返す。
  * $partial=true なら未指定フィールドは null にせず省略 (PATCH 用)。
  * バリデーション失敗時は ai_gm_error で exit。
@@ -475,6 +496,13 @@ function ai_gm_handle_patch_handout($room_id, $handout_id) {
             $pdo->exec('ROLLBACK'); $in_tx = false;
             ai_gm_error(404, 'not_found', '対象のハンドアウトが見つかりません。');
         }
+        // 製作者ロック: created_by と actor が一致しない (かつ AI GM 視点でない) 場合は 403
+        $is_pl_proxy = is_array($auth['scopes'] ?? null) && in_array('pl_proxy', $auth['scopes'], true);
+        $is_ai_gm_bearer = !$is_pl_proxy;
+        if (!ai_gm_handout_actor_is_creator($rec, $actor_info['actor'], $is_ai_gm_bearer)) {
+            $pdo->exec('ROLLBACK'); $in_tx = false;
+            ai_gm_error(403, 'forbidden_not_creator', 'このハンドアウトは製作者のみ編集できます。');
+        }
         $changed = array_keys($data);
         $now = date('c');
         $new = array_merge($rec, $data);
@@ -527,6 +555,13 @@ function ai_gm_handle_delete_handout($room_id, $handout_id) {
         if (!$rec) {
             $pdo->exec('ROLLBACK'); $in_tx = false;
             ai_gm_error(404, 'not_found', '対象のハンドアウトが見つかりません。');
+        }
+        // 製作者ロック
+        $is_pl_proxy = is_array($auth['scopes'] ?? null) && in_array('pl_proxy', $auth['scopes'], true);
+        $is_ai_gm_bearer = !$is_pl_proxy;
+        if (!ai_gm_handout_actor_is_creator($rec, $actor_info['actor'], $is_ai_gm_bearer)) {
+            $pdo->exec('ROLLBACK'); $in_tx = false;
+            ai_gm_error(403, 'forbidden_not_creator', 'このハンドアウトは製作者のみ削除できます。');
         }
         $del = $pdo->prepare('DELETE FROM kv WHERE key = ?');
         $del->execute([ai_gm_handout_key($handout_id)]);
@@ -588,6 +623,13 @@ function ai_gm_handle_post_handout_reveal($room_id, $handout_id) {
         if (!$rec) {
             $pdo->exec('ROLLBACK'); $in_tx = false;
             ai_gm_error(404, 'not_found', '対象のハンドアウトが見つかりません。');
+        }
+        // 製作者ロック
+        $is_pl_proxy = is_array($auth['scopes'] ?? null) && in_array('pl_proxy', $auth['scopes'], true);
+        $is_ai_gm_bearer = !$is_pl_proxy;
+        if (!ai_gm_handout_actor_is_creator($rec, $actor_info['actor'], $is_ai_gm_bearer)) {
+            $pdo->exec('ROLLBACK'); $in_tx = false;
+            ai_gm_error(403, 'forbidden_not_creator', 'このハンドアウトは製作者のみ公開/回収できます。');
         }
         $now = date('c');
         $new = $rec;

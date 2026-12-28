@@ -76,6 +76,13 @@ try {
             $pdo->exec('ROLLBACK'); $in_tx = false;
             http_response_code(404); echo json_encode(['code' => 'not_found']); exit;
         }
+        // 製作者ロック: Cookie セッションは常に参加者視点 (AI GM Bearer ではない)
+        if (!ai_gm_handout_actor_is_creator($rec, 'user:' . $my_principal, false)) {
+            $pdo->exec('ROLLBACK'); $in_tx = false;
+            http_response_code(403);
+            echo json_encode(['code' => 'forbidden_not_creator', 'message' => 'このハンドアウトは製作者のみ編集できます。']);
+            exit;
+        }
         $new = array_merge($rec, $data);
         $new['last_edited_by'] = 'user:' . $my_principal;
         $new['updated_at'] = $now;

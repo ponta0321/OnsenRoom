@@ -179,13 +179,18 @@
                      : '本文公開';
         var html = '<div class="ho_detail_head">';
         html += '<button type="button" onclick="aiGmHandoutBackToList();">← 一覧へ戻る</button>';
-        html += '<button type="button" onclick="aiGmHandoutOpenEditor(\'' + escapeHtml(h.handout_id) + '\');">編集</button>';
-        if (h.visibility !== 'revealed') {
-            html += '<button type="button" class="ho_btn_primary" onclick="aiGmHandoutReveal(\'' + escapeHtml(h.handout_id) + '\', true);">公開</button>';
+        // 製作者のみ編集/公開/回収/削除ボタンを表示 (サーバ側も 403 で防御)
+        if (h.is_creator) {
+            html += '<button type="button" onclick="aiGmHandoutOpenEditor(\'' + escapeHtml(h.handout_id) + '\');">編集</button>';
+            if (h.visibility !== 'revealed') {
+                html += '<button type="button" class="ho_btn_primary" onclick="aiGmHandoutReveal(\'' + escapeHtml(h.handout_id) + '\', true);">公開</button>';
+            } else {
+                html += '<button type="button" onclick="aiGmHandoutReveal(\'' + escapeHtml(h.handout_id) + '\', false);">回収</button>';
+            }
+            html += '<button type="button" class="ho_btn_danger" onclick="aiGmHandoutDelete(\'' + escapeHtml(h.handout_id) + '\');">削除</button>';
         } else {
-            html += '<button type="button" onclick="aiGmHandoutReveal(\'' + escapeHtml(h.handout_id) + '\', false);">回収</button>';
+            html += '<span class="ho_readonly_note">閲覧のみ (製作者のみ編集可)</span>';
         }
-        html += '<button type="button" class="ho_btn_danger" onclick="aiGmHandoutDelete(\'' + escapeHtml(h.handout_id) + '\');">削除</button>';
         html += '</div>';
         html += '<h3 class="ho_detail_title">' + escapeHtml(h.title) + '</h3>';
         html += '<div class="ho_detail_meta">';
