@@ -449,7 +449,7 @@ function ai_gm_handle_get_board($room_id) {
                     'x'      => (int)$fields[3], // 配列順: y, x, w, h になっている (調査レポート参照)
                     'y'      => (int)$fields[2],
                 ],
-                'proposed_position'    => null, // Phase 3 で仮置き分離時に実装
+                'proposed_position'    => null, // 2026-12-29 廃止: 仮置き/確定モデル不採用。将来削除予定、常に null
                 'width_px'             => (int)$fields[4],
                 'height_px'            => (int)$fields[5],
                 'rotation_deg'         => (int)$fields[8],
