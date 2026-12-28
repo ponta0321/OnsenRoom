@@ -1,9 +1,11 @@
 <?php
 /*========================================================================
-Phase 3.7: イニシアチブ値の設定 (Cookie セッション認証、PL 自身のキャラのみ)
+Phase 3.7: イニシアチブ値の設定 (Cookie セッション認証、フラット権限)
 
-認証は $_SESSION['principal_id']。POST の principal は信用しない。
-対象キャラが自分の所有 (char_owner == my_principal) でない場合は 403。
+認証は $_SESSION['principal_id'] (本人追跡と events actor 記録用)。
+フラット権限: 既存の HP/MHP 更新 (modcharacter.php) 同様、本ツールに GM/PL の
+概念が無いためルーム内の誰もが任意キャラの initiative_value を変更できる。
+UI (キャラ一覧) は他キャラの入力欄を readonly にして誤入力を抑止する想定。
 
 リクエスト: POST /exe/set_initiative.php?xml={room_id}
   body (application/json): { "char_id": "...", "value": N | null }
@@ -92,21 +94,21 @@ try {
     if ($room_xml === false) {
         throw new Exception('data.xml load failed');
     }
+    // フラット権限: 本ツールは GM/PL 概念を持たず、既存の HP/MHP 等と同様に
+    // ルーム内の誰もが任意キャラの initiative_value を変更できる (UI 側で readonly 制御)。
+    // Session の principal_id は本人追跡と events 発火元の記録用にのみ使用。
     $target_found = false;
-    $is_owner = false;
+    $target_owner = null;
     if (isset($room_xml->body->character)) {
         $cnt = couting($room_xml->body->character);
         for ($i = 0; $i < $cnt; $i++) {
             if ((string)$room_xml->body->character[$i]->char_id === $char_id) {
                 $target_found = true;
-                $owner = (string)$room_xml->body->character[$i]->char_owner;
-                if ($owner === $my_principal) {
-                    $is_owner = true;
-                    if (isset($room_xml->body->character[$i]->initiative_value)) {
-                        $room_xml->body->character[$i]->initiative_value = $value_str;
-                    } else {
-                        $room_xml->body->character[$i]->addChild('initiative_value', $value_str);
-                    }
+                $target_owner = (string)$room_xml->body->character[$i]->char_owner;
+                if (isset($room_xml->body->character[$i]->initiative_value)) {
+                    $room_xml->body->character[$i]->initiative_value = $value_str;
+                } else {
+                    $room_xml->body->character[$i]->addChild('initiative_value', $value_str);
                 }
                 break;
             }
@@ -116,12 +118,6 @@ try {
         $exfilelock->unflock($room_dir);
         http_response_code(404);
         echo json_encode(['code' => 'character_not_found']);
-        exit;
-    }
-    if (!$is_owner) {
-        $exfilelock->unflock($room_dir);
-        http_response_code(403);
-        echo json_encode(['code' => 'forbidden', 'message' => 'not your character']);
         exit;
     }
     if (!saveRoomXmlFile($room_xml, $room_file, $my_principal, $my_principal, 0)) {
@@ -137,11 +133,14 @@ try {
 $exfilelock->unflock($room_dir);
 
 // キャラ個別 XML 側にも反映 (永続化、ロビー再取得後も残るように)
+// owner は data.xml から取得した $target_owner を使う (自分以外のキャラでも保存可)
 try {
-    $char = new classCharacter;
-    if ($char->load($room_id, $char_id, $my_principal)) {
-        $char->initiative_value = $value_str;
-        $char->save();
+    if ($target_owner !== null && $target_owner !== '') {
+        $char = new classCharacter;
+        if ($char->load($room_id, $char_id, $target_owner)) {
+            $char->initiative_value = $value_str;
+            $char->save();
+        }
     }
 } catch (Throwable $e) {
     error_log('[initiative] classCharacter save failed: ' . $e->getMessage());

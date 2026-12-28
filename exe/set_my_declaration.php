@@ -1,19 +1,22 @@
 <?php
 /*========================================================================
-Phase 3.8: 自分の宣言完了トグル (Cookie セッション認証)
+Phase 3.8 (v2): キャラ単位の宣言完了トグル (Cookie セッション認証)
 
-PL が自分の「宣言完了」状態を done / not_done に切替える。
+PL/GM が所有キャラの「宣言完了」状態を done / not_done に切替える。
 認証は $_SESSION['principal_id'] のみ、クライアントから渡される principal は信用しない。
+対象キャラが自分の所有 (char_owner == my_principal) でない場合は 403。
 
 リクエスト: POST /exe/set_my_declaration.php?xml={room_id}
-  body (application/json): { "done": true | false }
+  body (application/json): { "char_id": "...", "done": true | false }
 
 レスポンス 200 JSON:
-  { "done": bool, "updated_at": ISO8601, "my_participant_id": "<pid>" }
+  { "char_id": "...", "done": bool, "updated_at": ISO8601 }
+
+データ構造 (gm_store[declaration:state]):
+  { "characters": { "<char_id>": { "done": true, "done_at": "...", "owner": "<pid>" } } }
 
 - 冪等: 既に done=true のときに done=true を送っても 200 (updated_at は更新)
-- イベント: declaration_set を events に記録
-- ルーム不在 (data.xml 無) → 404
+- イベント: declaration_set を events に記録 (char_id, owner, done)
 ========================================================================*/
 
 session_start();
@@ -44,7 +47,9 @@ if ($room_id === '' || $room_id !== $room_id_raw || !preg_match('/^[a-zA-Z0-9_-]
 }
 
 $room_dir = DIR_ROOT . 'r/n/' . $room_id . '/';
-if (!file_exists($room_dir . 'data.xml')) {
+$room_file = $room_dir . 'data.xml';
+$room_mirror = $room_dir . 'data-mirror.xml';
+if (!file_exists($room_file)) {
     http_response_code(404);
     echo json_encode(['code' => 'not_found', 'message' => 'Room not found']);
     exit;
@@ -52,12 +57,49 @@ if (!file_exists($room_dir . 'data.xml')) {
 
 $raw = file_get_contents('php://input');
 $body = json_decode($raw, true);
-if (!is_array($body) || !array_key_exists('done', $body)) {
+if (!is_array($body) || !array_key_exists('done', $body) || !array_key_exists('char_id', $body)) {
     http_response_code(400);
-    echo json_encode(['code' => 'validation_error', 'message' => 'done (bool) is required']);
+    echo json_encode(['code' => 'validation_error', 'message' => 'char_id and done (bool) are required']);
+    exit;
+}
+$char_id = (string)$body['char_id'];
+if (!preg_match('/^[a-zA-Z0-9_-]+$/', $char_id)) {
+    http_response_code(400);
+    echo json_encode(['code' => 'validation_error', 'message' => 'Invalid char_id']);
     exit;
 }
 $want_done = !empty($body['done']);
+
+// char_owner を data.xml から確認 (自分のキャラかチェック)
+require_once DIR_ROOT . 's/common/basicfunction.php';
+require_once DIR_ROOT . 's/common/function.php';
+require_once DIR_ROOT . 's/common/exefunction.php';
+$xml = autoloadXmlFile($room_file, $room_mirror);
+if ($xml === false) {
+    http_response_code(500);
+    echo json_encode(['code' => 'internal_error', 'message' => 'data.xml load failed']);
+    exit;
+}
+$found_owner = null;
+if (isset($xml->body->character)) {
+    $n = couting($xml->body->character);
+    for ($i = 0; $i < $n; $i++) {
+        if ((string)$xml->body->character[$i]->char_id === $char_id) {
+            $found_owner = (string)$xml->body->character[$i]->char_owner;
+            break;
+        }
+    }
+}
+if ($found_owner === null) {
+    http_response_code(404);
+    echo json_encode(['code' => 'character_not_found']);
+    exit;
+}
+if ($found_owner !== $my_principal) {
+    http_response_code(403);
+    echo json_encode(['code' => 'forbidden', 'message' => 'not your character']);
+    exit;
+}
 
 require_once DIR_ROOT . 's/common/ai_gm_db.php';
 require_once DIR_ROOT . 's/common/ai_gm_event_hook.php';
@@ -71,18 +113,17 @@ try {
     $stmt->execute(['declaration:state']);
     $row = $stmt->fetch(PDO::FETCH_ASSOC);
     $cur_value = ($row && isset($row['value_json'])) ? json_decode($row['value_json'], true) : null;
-    if (!is_array($cur_value) || !isset($cur_value['participants']) || !is_array($cur_value['participants'])) {
-        $cur_value = ['participants' => new stdClass()];
+    if (!is_array($cur_value) || !isset($cur_value['characters']) || !is_array($cur_value['characters'])) {
+        $cur_value = ['characters' => new stdClass()];
     }
-    // participants は連想配列として扱う
-    $parts = is_object($cur_value['participants']) ? (array)$cur_value['participants'] : $cur_value['participants'];
+    $chars = is_object($cur_value['characters']) ? (array)$cur_value['characters'] : $cur_value['characters'];
 
     if ($want_done) {
-        $parts[$my_principal] = ['done' => true, 'done_at' => $now];
+        $chars[$char_id] = ['done' => true, 'done_at' => $now, 'owner' => $my_principal];
     } else {
-        unset($parts[$my_principal]);
+        unset($chars[$char_id]);
     }
-    $cur_value['participants'] = (object)$parts;
+    $cur_value['characters'] = (object)$chars;
     $encoded = json_encode($cur_value, JSON_UNESCAPED_UNICODE);
     $new_version = $row ? ((int)$row['version'] + 1) : 1;
 
@@ -105,19 +146,19 @@ try {
     exit;
 }
 
-// events に記録 (api_events.php の ai_gm_hook_event を使う)
 try {
     ai_gm_hook_event($room_id, 'declaration_set', 'user:' . $my_principal, [
-        'participant_id' => $my_principal,
-        'done'           => $want_done,
-        'actor_mode'     => 'cookie_session',
+        'char_id'    => $char_id,
+        'owner'      => $my_principal,
+        'done'       => $want_done,
+        'actor_mode' => 'cookie_session',
     ]);
 } catch (Throwable $e) {
     error_log('[AI GM] declaration event hook failed: ' . $e->getMessage());
 }
 
 echo json_encode([
-    'done'              => $want_done,
-    'updated_at'        => $now,
-    'my_participant_id' => $my_principal,
+    'char_id'    => $char_id,
+    'done'       => $want_done,
+    'updated_at' => $now,
 ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);

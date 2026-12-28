@@ -1,11 +1,17 @@
 <?php
 /*========================================================================
-Phase 3.8: 自分の宣言完了状態取得 (Cookie セッション認証)
+Phase 3.8 (v2): 自分の全キャラの宣言完了状態取得 (Cookie セッション認証)
 
 リクエスト: GET /exe/get_my_declaration.php?xml={room_id}
-レスポンス: { "done": bool, "updated_at": ISO8601|null }
+レスポンス:
+  {
+    "characters": {
+      "<char_id>": { "done": bool, "done_at": ISO8601 }
+    }
+  }
 
-- クライアント JS がバッジ色の初期化・復帰時に叩く
+- 自分 (session principal_id) が所有するキャラのみを返す
+- UI はこの応答を元に、キャラ一覧の自キャラ行に done チェックボックスを表示
 ========================================================================*/
 
 session_start();
@@ -23,7 +29,7 @@ if (!defined('AI_GM_RUNTIME_ENABLED') || !AI_GM_RUNTIME_ENABLED) {
 $my_principal = $_SESSION['principal_id'] ?? '';
 if ($my_principal === '') {
     http_response_code(401);
-    echo json_encode(['code' => 'unauthorized', 'message' => 'Session required']);
+    echo json_encode(['code' => 'unauthorized']);
     exit;
 }
 
@@ -31,7 +37,7 @@ $room_id_raw = $_GET['xml'] ?? '';
 $room_id = basename($room_id_raw);
 if ($room_id === '' || $room_id !== $room_id_raw || !preg_match('/^[a-zA-Z0-9_-]+$/', $room_id)) {
     http_response_code(400);
-    echo json_encode(['code' => 'validation_error', 'message' => 'Invalid room_id']);
+    echo json_encode(['code' => 'validation_error']);
     exit;
 }
 
@@ -56,26 +62,26 @@ try {
     exit;
 }
 
-$done = false;
-$updated_at = null;
+$result = [];
 if ($row) {
     $v = json_decode($row['value_json'], true);
-    if (is_array($v) && isset($v['participants']) && is_array($v['participants'])) {
-        if (isset($v['participants'][$my_principal])) {
-            $done = !empty($v['participants'][$my_principal]['done']);
-            $updated_at = $v['participants'][$my_principal]['done_at'] ?? null;
-        }
-    } elseif (is_array($v) && isset($v['participants']) && is_object($v['participants'])) {
-        $parts = (array)$v['participants'];
-        if (isset($parts[$my_principal])) {
-            $arr = (array)$parts[$my_principal];
-            $done = !empty($arr['done']);
-            $updated_at = $arr['done_at'] ?? null;
+    if (is_array($v) && isset($v['characters'])) {
+        $chars = is_object($v['characters']) ? (array)$v['characters'] : $v['characters'];
+        if (is_array($chars)) {
+            foreach ($chars as $cid => $entry) {
+                $arr = is_object($entry) ? (array)$entry : (is_array($entry) ? $entry : []);
+                $owner = $arr['owner'] ?? null;
+                if ($owner === $my_principal) {
+                    $result[(string)$cid] = [
+                        'done'    => !empty($arr['done']),
+                        'done_at' => $arr['done_at'] ?? null,
+                    ];
+                }
+            }
         }
     }
 }
 
 echo json_encode([
-    'done'       => $done,
-    'updated_at' => $updated_at,
+    'characters' => empty($result) ? (object)[] : $result,
 ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
