@@ -41,6 +41,7 @@ require_once __DIR__ . '/../../s/common/api_write_handlers.php';
 require_once __DIR__ . '/../../s/common/api_gm_store.php';
 require_once __DIR__ . '/../../s/common/api_character_handlers.php';
 require_once __DIR__ . '/../../s/common/api_card_handlers.php';
+require_once __DIR__ . '/../../s/common/api_sidecar_handlers.php';
 require_once __DIR__ . '/../../s/common/ai_gm_event_hook.php';
 
 ai_gm_debug('request.enter', ['method' => $_SERVER['REQUEST_METHOD'] ?? '?', 'uri' => $_SERVER['REQUEST_URI'] ?? '?']);
@@ -159,6 +160,11 @@ try {
     }
     if (preg_match('#^/rooms/([^/]+)/decks/(\d+)$#', $path, $m) && $method === 'GET') {
         ai_gm_handle_get_deck($m[1], $m[2]);
+    }
+
+    // ----- サイドカー JSON 系 (Priority High #7) -----
+    if (preg_match('#^/rooms/([^/]+)/mapchip$#', $path, $m) && $method === 'GET') {
+        ai_gm_handle_get_mapchip($m[1]);
     }
     if (preg_match('#^/rooms/([^/]+)/room-config$#', $path, $m)) {
         if ($method === 'GET')   ai_gm_handle_get_room_config($m[1]);

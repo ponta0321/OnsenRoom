@@ -1,0 +1,1504 @@
+{
+    "format_version": 1,
+    "kind": "mapchip",
+    "image": "mc_1.png",
+    "title": "汎用マップ描画シート (オンセンルーム標準、ピクセル解析ドラフト)",
+    "description": "trpgonsenroom 既定のマップチップ素材 mc_1.png の自動解析結果 (tools\/mapchip\/analyze_mapchip.php)。96 セル全てに name\/category\/edges\/diagonals 等を付与。要人力レビュー。",
+    "cell_width": 32,
+    "cell_height": 32,
+    "image_width": 512,
+    "image_height": 192,
+    "layout": {
+        "linechip_cols": 16,
+        "linechip_rows": 4,
+        "linechip_total": 64,
+        "decchip_cols": 16,
+        "decchip_rows": 2,
+        "decchip_total": 32
+    },
+    "cells": [
+        {
+            "tool_id": 1,
+            "section": "linechip",
+            "col": 0,
+            "row": 0,
+            "x": 0,
+            "y": 0,
+            "name": "1面壁 (北\/上)",
+            "category": "wall",
+            "walkable": true,
+            "orientation": "edge_north",
+            "edges": [
+                "N"
+            ]
+        },
+        {
+            "tool_id": 2,
+            "section": "linechip",
+            "col": 0,
+            "row": 1,
+            "x": 0,
+            "y": 32,
+            "name": "1面壁 (東\/右)",
+            "category": "wall",
+            "walkable": true,
+            "orientation": "edge_east",
+            "edges": [
+                "E"
+            ]
+        },
+        {
+            "tool_id": 3,
+            "section": "linechip",
+            "col": 0,
+            "row": 2,
+            "x": 0,
+            "y": 64,
+            "name": "1面壁 (南\/下)",
+            "category": "wall",
+            "walkable": true,
+            "orientation": "edge_south",
+            "edges": [
+                "S"
+            ]
+        },
+        {
+            "tool_id": 4,
+            "section": "linechip",
+            "col": 0,
+            "row": 3,
+            "x": 0,
+            "y": 96,
+            "name": "1面壁 (西\/左)",
+            "category": "wall",
+            "walkable": true,
+            "orientation": "edge_west",
+            "edges": [
+                "W"
+            ]
+        },
+        {
+            "tool_id": 5,
+            "section": "linechip",
+            "col": 1,
+            "row": 0,
+            "x": 32,
+            "y": 0,
+            "name": "北西コーナー",
+            "category": "wall",
+            "walkable": true,
+            "edges": [
+                "N",
+                "W"
+            ]
+        },
+        {
+            "tool_id": 6,
+            "section": "linechip",
+            "col": 1,
+            "row": 1,
+            "x": 32,
+            "y": 32,
+            "name": "2面壁 (E+N)",
+            "category": "wall",
+            "walkable": true,
+            "edges": [
+                "E",
+                "N"
+            ]
+        },
+        {
+            "tool_id": 7,
+            "section": "linechip",
+            "col": 1,
+            "row": 2,
+            "x": 32,
+            "y": 64,
+            "name": "南東コーナー",
+            "category": "wall",
+            "walkable": true,
+            "edges": [
+                "E",
+                "S"
+            ]
+        },
+        {
+            "tool_id": 8,
+            "section": "linechip",
+            "col": 1,
+            "row": 3,
+            "x": 32,
+            "y": 96,
+            "name": "南西コーナー",
+            "category": "wall",
+            "walkable": true,
+            "edges": [
+                "S",
+                "W"
+            ]
+        },
+        {
+            "tool_id": 9,
+            "section": "linechip",
+            "col": 2,
+            "row": 0,
+            "x": 64,
+            "y": 0,
+            "name": "3面壁 (南のみ通路)",
+            "category": "wall",
+            "walkable": true,
+            "edges": [
+                "E",
+                "N",
+                "W"
+            ]
+        },
+        {
+            "tool_id": 10,
+            "section": "linechip",
+            "col": 2,
+            "row": 1,
+            "x": 64,
+            "y": 32,
+            "name": "3面壁 (西のみ通路)",
+            "category": "wall",
+            "walkable": true,
+            "edges": [
+                "E",
+                "N",
+                "S"
+            ]
+        },
+        {
+            "tool_id": 11,
+            "section": "linechip",
+            "col": 2,
+            "row": 2,
+            "x": 64,
+            "y": 64,
+            "name": "3面壁 (北のみ通路)",
+            "category": "wall",
+            "walkable": true,
+            "edges": [
+                "E",
+                "S",
+                "W"
+            ]
+        },
+        {
+            "tool_id": 12,
+            "section": "linechip",
+            "col": 2,
+            "row": 3,
+            "x": 64,
+            "y": 96,
+            "name": "3面壁 (東のみ通路)",
+            "category": "wall",
+            "walkable": true,
+            "edges": [
+                "N",
+                "S",
+                "W"
+            ]
+        },
+        {
+            "tool_id": 13,
+            "section": "linechip",
+            "col": 3,
+            "row": 0,
+            "x": 96,
+            "y": 0,
+            "name": "南北貫通壁 (廊下)",
+            "category": "wall",
+            "walkable": true,
+            "edges": [
+                "E",
+                "W"
+            ]
+        },
+        {
+            "tool_id": 14,
+            "section": "linechip",
+            "col": 3,
+            "row": 1,
+            "x": 96,
+            "y": 32,
+            "name": "東西貫通壁 (廊下)",
+            "category": "wall",
+            "walkable": true,
+            "edges": [
+                "N",
+                "S"
+            ]
+        },
+        {
+            "tool_id": 15,
+            "section": "linechip",
+            "col": 3,
+            "row": 2,
+            "x": 96,
+            "y": 64,
+            "name": "斜め壁 (NE_SW)",
+            "category": "wall",
+            "walkable": false,
+            "edges": [],
+            "diagonals": [
+                "NE_SW"
+            ]
+        },
+        {
+            "tool_id": 16,
+            "section": "linechip",
+            "col": 3,
+            "row": 3,
+            "x": 96,
+            "y": 96,
+            "name": "斜め壁 (NW_SE)",
+            "category": "wall",
+            "walkable": false,
+            "edges": [],
+            "diagonals": [
+                "NW_SE"
+            ]
+        },
+        {
+            "tool_id": 17,
+            "section": "linechip",
+            "col": 4,
+            "row": 0,
+            "x": 128,
+            "y": 0,
+            "name": "斜め壁 (NE_SW) + 1面壁",
+            "category": "wall",
+            "walkable": false,
+            "edges": [
+                "N"
+            ],
+            "diagonals": [
+                "NE_SW"
+            ]
+        },
+        {
+            "tool_id": 18,
+            "section": "linechip",
+            "col": 4,
+            "row": 1,
+            "x": 128,
+            "y": 32,
+            "name": "斜め壁 (NW_SE) + 1面壁",
+            "category": "wall",
+            "walkable": false,
+            "edges": [
+                "N"
+            ],
+            "diagonals": [
+                "NW_SE"
+            ]
+        },
+        {
+            "tool_id": 19,
+            "section": "linechip",
+            "col": 4,
+            "row": 2,
+            "x": 128,
+            "y": 64,
+            "name": "斜め壁 (NE_SW) + 1面壁",
+            "category": "wall",
+            "walkable": false,
+            "edges": [
+                "S"
+            ],
+            "diagonals": [
+                "NE_SW"
+            ]
+        },
+        {
+            "tool_id": 20,
+            "section": "linechip",
+            "col": 4,
+            "row": 3,
+            "x": 128,
+            "y": 96,
+            "name": "斜め壁 (NW_SE) + 1面壁",
+            "category": "wall",
+            "walkable": false,
+            "edges": [
+                "S"
+            ],
+            "diagonals": [
+                "NW_SE"
+            ]
+        },
+        {
+            "tool_id": 21,
+            "section": "linechip",
+            "col": 5,
+            "row": 0,
+            "x": 160,
+            "y": 0,
+            "name": "斜め壁 (NE_SW) + 1面壁",
+            "category": "wall",
+            "walkable": false,
+            "edges": [
+                "E"
+            ],
+            "diagonals": [
+                "NE_SW"
+            ]
+        },
+        {
+            "tool_id": 22,
+            "section": "linechip",
+            "col": 5,
+            "row": 1,
+            "x": 160,
+            "y": 32,
+            "name": "斜め壁 (NW_SE) + 1面壁",
+            "category": "wall",
+            "walkable": false,
+            "edges": [
+                "W"
+            ],
+            "diagonals": [
+                "NW_SE"
+            ]
+        },
+        {
+            "tool_id": 23,
+            "section": "linechip",
+            "col": 5,
+            "row": 2,
+            "x": 160,
+            "y": 64,
+            "name": "斜め壁 (NE_SW) + 1面壁",
+            "category": "wall",
+            "walkable": false,
+            "edges": [
+                "W"
+            ],
+            "diagonals": [
+                "NE_SW"
+            ]
+        },
+        {
+            "tool_id": 24,
+            "section": "linechip",
+            "col": 5,
+            "row": 3,
+            "x": 160,
+            "y": 96,
+            "name": "斜め壁 (NW_SE) + 1面壁",
+            "category": "wall",
+            "walkable": false,
+            "edges": [
+                "E"
+            ],
+            "diagonals": [
+                "NW_SE"
+            ]
+        },
+        {
+            "tool_id": 25,
+            "section": "linechip",
+            "col": 6,
+            "row": 0,
+            "x": 192,
+            "y": 0,
+            "name": "装飾 (中央)",
+            "category": "decoration",
+            "walkable": true
+        },
+        {
+            "tool_id": 26,
+            "section": "linechip",
+            "col": 6,
+            "row": 1,
+            "x": 192,
+            "y": 32,
+            "name": "装飾 (中央)",
+            "category": "decoration",
+            "walkable": true
+        },
+        {
+            "tool_id": 27,
+            "section": "linechip",
+            "col": 6,
+            "row": 2,
+            "x": 192,
+            "y": 64,
+            "name": "装飾 (中央)",
+            "category": "decoration",
+            "walkable": true
+        },
+        {
+            "tool_id": 28,
+            "section": "linechip",
+            "col": 6,
+            "row": 3,
+            "x": 192,
+            "y": 96,
+            "name": "装飾 (中央)",
+            "category": "decoration",
+            "walkable": true
+        },
+        {
+            "tool_id": 29,
+            "section": "linechip",
+            "col": 7,
+            "row": 0,
+            "x": 224,
+            "y": 0,
+            "name": "斜め壁 (NE_SW)",
+            "category": "wall",
+            "walkable": false,
+            "edges": [],
+            "diagonals": [
+                "NE_SW"
+            ]
+        },
+        {
+            "tool_id": 30,
+            "section": "linechip",
+            "col": 7,
+            "row": 1,
+            "x": 224,
+            "y": 32,
+            "name": "斜め壁 (NW_SE)",
+            "category": "wall",
+            "walkable": false,
+            "edges": [],
+            "diagonals": [
+                "NW_SE"
+            ]
+        },
+        {
+            "tool_id": 31,
+            "section": "linechip",
+            "col": 7,
+            "row": 2,
+            "x": 224,
+            "y": 64,
+            "name": "斜め壁 (NE_SW)",
+            "category": "wall",
+            "walkable": false,
+            "edges": [],
+            "diagonals": [
+                "NE_SW"
+            ]
+        },
+        {
+            "tool_id": 32,
+            "section": "linechip",
+            "col": 7,
+            "row": 3,
+            "x": 224,
+            "y": 96,
+            "name": "斜め壁 (NW_SE)",
+            "category": "wall",
+            "walkable": false,
+            "edges": [],
+            "diagonals": [
+                "NW_SE"
+            ]
+        },
+        {
+            "tool_id": 33,
+            "section": "linechip",
+            "col": 8,
+            "row": 0,
+            "x": 256,
+            "y": 0,
+            "name": "斜め壁 (NE_SW) + 2面壁",
+            "category": "wall",
+            "walkable": false,
+            "edges": [
+                "N",
+                "E"
+            ],
+            "diagonals": [
+                "NE_SW"
+            ]
+        },
+        {
+            "tool_id": 34,
+            "section": "linechip",
+            "col": 8,
+            "row": 1,
+            "x": 256,
+            "y": 32,
+            "name": "斜め壁 (NW_SE) + 2面壁",
+            "category": "wall",
+            "walkable": false,
+            "edges": [
+                "N",
+                "W"
+            ],
+            "diagonals": [
+                "NW_SE"
+            ]
+        },
+        {
+            "tool_id": 35,
+            "section": "linechip",
+            "col": 8,
+            "row": 2,
+            "x": 256,
+            "y": 64,
+            "name": "斜め壁 (NE_SW) + 2面壁",
+            "category": "wall",
+            "walkable": false,
+            "edges": [
+                "S",
+                "W"
+            ],
+            "diagonals": [
+                "NE_SW"
+            ]
+        },
+        {
+            "tool_id": 36,
+            "section": "linechip",
+            "col": 8,
+            "row": 3,
+            "x": 256,
+            "y": 96,
+            "name": "斜め壁 (NW_SE) + 2面壁",
+            "category": "wall",
+            "walkable": false,
+            "edges": [
+                "E",
+                "S"
+            ],
+            "diagonals": [
+                "NW_SE"
+            ]
+        },
+        {
+            "tool_id": 37,
+            "section": "linechip",
+            "col": 9,
+            "row": 0,
+            "x": 288,
+            "y": 0,
+            "name": "斜め壁 (NW_SE,NE_SW)",
+            "category": "wall",
+            "walkable": false,
+            "edges": [],
+            "diagonals": [
+                "NW_SE",
+                "NE_SW"
+            ]
+        },
+        {
+            "tool_id": 38,
+            "section": "linechip",
+            "col": 9,
+            "row": 1,
+            "x": 288,
+            "y": 32,
+            "name": "完全包囲壁 (閉鎖部屋)",
+            "category": "wall",
+            "walkable": false,
+            "edges": [
+                "N",
+                "E",
+                "S",
+                "W"
+            ]
+        },
+        {
+            "tool_id": 39,
+            "section": "linechip",
+            "col": 9,
+            "row": 2,
+            "x": 288,
+            "y": 64,
+            "name": "階段 (both縞)",
+            "category": "stairs",
+            "walkable": true,
+            "orientation": "both"
+        },
+        {
+            "tool_id": 40,
+            "section": "linechip",
+            "col": 9,
+            "row": 3,
+            "x": 288,
+            "y": 96,
+            "name": "装飾 (中央)",
+            "category": "decoration",
+            "walkable": true
+        },
+        {
+            "tool_id": 41,
+            "section": "linechip",
+            "col": 10,
+            "row": 0,
+            "x": 320,
+            "y": 0,
+            "name": "斜め壁 (NE_SW) + 2面壁",
+            "category": "wall",
+            "walkable": false,
+            "edges": [
+                "E",
+                "W"
+            ],
+            "diagonals": [
+                "NE_SW"
+            ]
+        },
+        {
+            "tool_id": 42,
+            "section": "linechip",
+            "col": 10,
+            "row": 1,
+            "x": 320,
+            "y": 32,
+            "name": "斜め壁 (NW_SE) + 2面壁",
+            "category": "wall",
+            "walkable": false,
+            "edges": [
+                "N",
+                "S"
+            ],
+            "diagonals": [
+                "NW_SE"
+            ]
+        },
+        {
+            "tool_id": 43,
+            "section": "linechip",
+            "col": 10,
+            "row": 2,
+            "x": 320,
+            "y": 64,
+            "name": "斜め壁 (NE_SW) + 2面壁",
+            "category": "wall",
+            "walkable": false,
+            "edges": [
+                "N",
+                "S"
+            ],
+            "diagonals": [
+                "NE_SW"
+            ]
+        },
+        {
+            "tool_id": 44,
+            "section": "linechip",
+            "col": 10,
+            "row": 3,
+            "x": 320,
+            "y": 96,
+            "name": "斜め壁 (NW_SE) + 2面壁",
+            "category": "wall",
+            "walkable": false,
+            "edges": [
+                "E",
+                "W"
+            ],
+            "diagonals": [
+                "NW_SE"
+            ]
+        },
+        {
+            "tool_id": 45,
+            "section": "linechip",
+            "col": 11,
+            "row": 0,
+            "x": 352,
+            "y": 0,
+            "name": "斜め壁 (NW_SE,NE_SW) + 1面壁",
+            "category": "wall",
+            "walkable": false,
+            "edges": [
+                "S"
+            ],
+            "diagonals": [
+                "NW_SE",
+                "NE_SW"
+            ]
+        },
+        {
+            "tool_id": 46,
+            "section": "linechip",
+            "col": 11,
+            "row": 1,
+            "x": 352,
+            "y": 32,
+            "name": "斜め壁 (NW_SE,NE_SW) + 1面壁",
+            "category": "wall",
+            "walkable": false,
+            "edges": [
+                "S"
+            ],
+            "diagonals": [
+                "NW_SE",
+                "NE_SW"
+            ]
+        },
+        {
+            "tool_id": 47,
+            "section": "linechip",
+            "col": 11,
+            "row": 2,
+            "x": 352,
+            "y": 64,
+            "name": "斜め壁 (NW_SE,NE_SW) + 1面壁",
+            "category": "wall",
+            "walkable": false,
+            "edges": [
+                "N"
+            ],
+            "diagonals": [
+                "NW_SE",
+                "NE_SW"
+            ]
+        },
+        {
+            "tool_id": 48,
+            "section": "linechip",
+            "col": 11,
+            "row": 3,
+            "x": 352,
+            "y": 96,
+            "name": "斜め壁 (NW_SE,NE_SW) + 1面壁",
+            "category": "wall",
+            "walkable": false,
+            "edges": [
+                "N"
+            ],
+            "diagonals": [
+                "NW_SE",
+                "NE_SW"
+            ]
+        },
+        {
+            "tool_id": 49,
+            "section": "linechip",
+            "col": 12,
+            "row": 0,
+            "x": 384,
+            "y": 0,
+            "name": "斜め壁 (NE_SW) + 1面壁",
+            "category": "wall",
+            "walkable": false,
+            "edges": [
+                "E"
+            ],
+            "diagonals": [
+                "NE_SW"
+            ]
+        },
+        {
+            "tool_id": 50,
+            "section": "linechip",
+            "col": 12,
+            "row": 1,
+            "x": 384,
+            "y": 32,
+            "name": "斜め壁 (NW_SE) + 1面壁",
+            "category": "wall",
+            "walkable": false,
+            "edges": [
+                "W"
+            ],
+            "diagonals": [
+                "NW_SE"
+            ]
+        },
+        {
+            "tool_id": 51,
+            "section": "linechip",
+            "col": 12,
+            "row": 2,
+            "x": 384,
+            "y": 64,
+            "name": "斜め壁 (NE_SW) + 1面壁",
+            "category": "wall",
+            "walkable": false,
+            "edges": [
+                "W"
+            ],
+            "diagonals": [
+                "NE_SW"
+            ]
+        },
+        {
+            "tool_id": 52,
+            "section": "linechip",
+            "col": 12,
+            "row": 3,
+            "x": 384,
+            "y": 96,
+            "name": "斜め壁 (NW_SE) + 1面壁",
+            "category": "wall",
+            "walkable": false,
+            "edges": [
+                "E"
+            ],
+            "diagonals": [
+                "NW_SE"
+            ]
+        },
+        {
+            "tool_id": 53,
+            "section": "linechip",
+            "col": 13,
+            "row": 0,
+            "x": 416,
+            "y": 0,
+            "name": "階段 (horizontal縞)",
+            "category": "stairs",
+            "walkable": true,
+            "orientation": "horizontal"
+        },
+        {
+            "tool_id": 54,
+            "section": "linechip",
+            "col": 13,
+            "row": 1,
+            "x": 416,
+            "y": 32,
+            "name": "階段 (vertical縞)",
+            "category": "stairs",
+            "walkable": true,
+            "orientation": "vertical"
+        },
+        {
+            "tool_id": 55,
+            "section": "linechip",
+            "col": 13,
+            "row": 2,
+            "x": 416,
+            "y": 64,
+            "name": "階段 (horizontal縞)",
+            "category": "stairs",
+            "walkable": true,
+            "orientation": "horizontal"
+        },
+        {
+            "tool_id": 56,
+            "section": "linechip",
+            "col": 13,
+            "row": 3,
+            "x": 416,
+            "y": 96,
+            "name": "階段 (horizontal縞)",
+            "category": "stairs",
+            "walkable": true,
+            "orientation": "horizontal"
+        },
+        {
+            "tool_id": 57,
+            "section": "linechip",
+            "col": 14,
+            "row": 0,
+            "x": 448,
+            "y": 0,
+            "name": "階段 (horizontal縞)",
+            "category": "stairs",
+            "walkable": true,
+            "orientation": "horizontal"
+        },
+        {
+            "tool_id": 58,
+            "section": "linechip",
+            "col": 14,
+            "row": 1,
+            "x": 448,
+            "y": 32,
+            "name": "階段 (vertical縞)",
+            "category": "stairs",
+            "walkable": true,
+            "orientation": "vertical"
+        },
+        {
+            "tool_id": 59,
+            "section": "linechip",
+            "col": 14,
+            "row": 2,
+            "x": 448,
+            "y": 64,
+            "name": "階段 (vertical縞)",
+            "category": "stairs",
+            "walkable": true,
+            "orientation": "vertical"
+        },
+        {
+            "tool_id": 60,
+            "section": "linechip",
+            "col": 14,
+            "row": 3,
+            "x": 448,
+            "y": 96,
+            "name": "階段 (vertical縞)",
+            "category": "stairs",
+            "walkable": true,
+            "orientation": "vertical"
+        },
+        {
+            "tool_id": 61,
+            "section": "linechip",
+            "col": 15,
+            "row": 0,
+            "x": 480,
+            "y": 0,
+            "name": "円形パーツ",
+            "category": "feature",
+            "walkable": true,
+            "has_circle": true
+        },
+        {
+            "tool_id": 62,
+            "section": "linechip",
+            "col": 15,
+            "row": 1,
+            "x": 480,
+            "y": 32,
+            "name": "円形パーツ",
+            "category": "feature",
+            "walkable": true,
+            "has_circle": true
+        },
+        {
+            "tool_id": 63,
+            "section": "linechip",
+            "col": 15,
+            "row": 2,
+            "x": 480,
+            "y": 64,
+            "name": "円形パーツ",
+            "category": "feature",
+            "walkable": true,
+            "has_circle": true
+        },
+        {
+            "tool_id": 64,
+            "section": "linechip",
+            "col": 15,
+            "row": 3,
+            "x": 480,
+            "y": 96,
+            "name": "円形パーツ",
+            "category": "feature",
+            "walkable": true,
+            "has_circle": true
+        },
+        {
+            "tool_id": 100,
+            "section": "decchip",
+            "col": 0,
+            "row": 0,
+            "x": 0,
+            "y": 128,
+            "name": "1面壁扉 (北\/閉)",
+            "category": "door",
+            "walkable": false,
+            "openable": true,
+            "orientation": "edge_north",
+            "edges": [
+                "N"
+            ]
+        },
+        {
+            "tool_id": 200,
+            "section": "decchip",
+            "col": 0,
+            "row": 1,
+            "x": 0,
+            "y": 160,
+            "name": "1面壁扉 (南\/閉)",
+            "category": "door",
+            "walkable": false,
+            "openable": true,
+            "orientation": "edge_south",
+            "edges": [
+                "E"
+            ]
+        },
+        {
+            "tool_id": 300,
+            "section": "decchip",
+            "col": 1,
+            "row": 0,
+            "x": 32,
+            "y": 128,
+            "name": "1面壁扉 (東\/閉)",
+            "category": "door",
+            "walkable": false,
+            "openable": true,
+            "orientation": "edge_east",
+            "edges": [
+                "S"
+            ]
+        },
+        {
+            "tool_id": 400,
+            "section": "decchip",
+            "col": 1,
+            "row": 1,
+            "x": 32,
+            "y": 160,
+            "name": "1面壁扉 (西\/閉)",
+            "category": "door",
+            "walkable": false,
+            "openable": true,
+            "orientation": "edge_west",
+            "edges": [
+                "W"
+            ]
+        },
+        {
+            "tool_id": 500,
+            "section": "decchip",
+            "col": 2,
+            "row": 0,
+            "x": 64,
+            "y": 128,
+            "name": "扉 2マス (北・閉)",
+            "category": "door",
+            "walkable": false,
+            "openable": true,
+            "orientation": "edge_north",
+            "span": 2,
+            "edges": [
+                "N"
+            ]
+        },
+        {
+            "tool_id": 600,
+            "section": "decchip",
+            "col": 2,
+            "row": 1,
+            "x": 64,
+            "y": 160,
+            "name": "扉 2マス (西・閉)",
+            "category": "door",
+            "walkable": false,
+            "openable": true,
+            "orientation": "edge_west",
+            "span": 2,
+            "edges": [
+                "E"
+            ]
+        },
+        {
+            "tool_id": 700,
+            "section": "decchip",
+            "col": 3,
+            "row": 0,
+            "x": 96,
+            "y": 128,
+            "name": "扉 T字型 (北)",
+            "category": "door",
+            "walkable": false,
+            "openable": true,
+            "orientation": "edge_north",
+            "edges": [
+                "S"
+            ]
+        },
+        {
+            "tool_id": 800,
+            "section": "decchip",
+            "col": 3,
+            "row": 1,
+            "x": 96,
+            "y": 160,
+            "name": "扉 T字型 (縦2マス)",
+            "category": "door",
+            "walkable": false,
+            "openable": true,
+            "orientation": "edge_west",
+            "span": 2,
+            "edges": [
+                "W"
+            ]
+        },
+        {
+            "tool_id": 900,
+            "section": "decchip",
+            "col": 4,
+            "row": 0,
+            "x": 128,
+            "y": 128,
+            "name": "ポインター 1",
+            "category": "marker",
+            "walkable": true,
+            "transparent": true,
+            "tags": [
+                "1",
+                "marker"
+            ]
+        },
+        {
+            "tool_id": 1000,
+            "section": "decchip",
+            "col": 4,
+            "row": 1,
+            "x": 128,
+            "y": 160,
+            "name": "ポインター 2",
+            "category": "marker",
+            "walkable": true,
+            "transparent": true,
+            "tags": [
+                "2",
+                "marker"
+            ]
+        },
+        {
+            "tool_id": 1100,
+            "section": "decchip",
+            "col": 5,
+            "row": 0,
+            "x": 160,
+            "y": 128,
+            "name": "ポインター 3",
+            "category": "marker",
+            "walkable": true,
+            "transparent": true,
+            "tags": [
+                "3",
+                "marker"
+            ]
+        },
+        {
+            "tool_id": 1200,
+            "section": "decchip",
+            "col": 5,
+            "row": 1,
+            "x": 160,
+            "y": 160,
+            "name": "ポインター 4",
+            "category": "marker",
+            "walkable": true,
+            "transparent": true,
+            "tags": [
+                "4",
+                "marker"
+            ]
+        },
+        {
+            "tool_id": 1300,
+            "section": "decchip",
+            "col": 6,
+            "row": 0,
+            "x": 192,
+            "y": 128,
+            "name": "ポインター 5",
+            "category": "marker",
+            "walkable": true,
+            "transparent": true,
+            "tags": [
+                "5",
+                "marker"
+            ]
+        },
+        {
+            "tool_id": 1400,
+            "section": "decchip",
+            "col": 6,
+            "row": 1,
+            "x": 192,
+            "y": 160,
+            "name": "ポインター 6",
+            "category": "marker",
+            "walkable": true,
+            "transparent": true,
+            "tags": [
+                "6",
+                "marker"
+            ]
+        },
+        {
+            "tool_id": 1500,
+            "section": "decchip",
+            "col": 7,
+            "row": 0,
+            "x": 224,
+            "y": 128,
+            "name": "ポインター 7",
+            "category": "marker",
+            "walkable": true,
+            "transparent": true,
+            "tags": [
+                "7",
+                "marker"
+            ]
+        },
+        {
+            "tool_id": 1600,
+            "section": "decchip",
+            "col": 7,
+            "row": 1,
+            "x": 224,
+            "y": 160,
+            "name": "ポインター 8",
+            "category": "marker",
+            "walkable": true,
+            "transparent": true,
+            "tags": [
+                "8",
+                "marker"
+            ]
+        },
+        {
+            "tool_id": 1700,
+            "section": "decchip",
+            "col": 8,
+            "row": 0,
+            "x": 256,
+            "y": 128,
+            "name": "ポインター 9",
+            "category": "marker",
+            "walkable": true,
+            "transparent": true,
+            "tags": [
+                "9",
+                "marker"
+            ]
+        },
+        {
+            "tool_id": 1800,
+            "section": "decchip",
+            "col": 8,
+            "row": 1,
+            "x": 256,
+            "y": 160,
+            "name": "ポインター 0",
+            "category": "marker",
+            "walkable": true,
+            "transparent": true,
+            "tags": [
+                "0",
+                "marker"
+            ]
+        },
+        {
+            "tool_id": 1900,
+            "section": "decchip",
+            "col": 9,
+            "row": 0,
+            "x": 288,
+            "y": 128,
+            "name": "ポインター A",
+            "category": "marker",
+            "walkable": true,
+            "transparent": true,
+            "tags": [
+                "A",
+                "marker"
+            ]
+        },
+        {
+            "tool_id": 2000,
+            "section": "decchip",
+            "col": 9,
+            "row": 1,
+            "x": 288,
+            "y": 160,
+            "name": "ポインター B",
+            "category": "marker",
+            "walkable": true,
+            "transparent": true,
+            "tags": [
+                "B",
+                "marker"
+            ]
+        },
+        {
+            "tool_id": 2100,
+            "section": "decchip",
+            "col": 10,
+            "row": 0,
+            "x": 320,
+            "y": 128,
+            "name": "ポインター C",
+            "category": "marker",
+            "walkable": true,
+            "transparent": true,
+            "tags": [
+                "C",
+                "marker"
+            ]
+        },
+        {
+            "tool_id": 2200,
+            "section": "decchip",
+            "col": 10,
+            "row": 1,
+            "x": 320,
+            "y": 160,
+            "name": "ポインター D",
+            "category": "marker",
+            "walkable": true,
+            "transparent": true,
+            "tags": [
+                "D",
+                "marker"
+            ]
+        },
+        {
+            "tool_id": 2300,
+            "section": "decchip",
+            "col": 11,
+            "row": 0,
+            "x": 352,
+            "y": 128,
+            "name": "ポインター E",
+            "category": "marker",
+            "walkable": true,
+            "transparent": true,
+            "tags": [
+                "E",
+                "marker"
+            ]
+        },
+        {
+            "tool_id": 2400,
+            "section": "decchip",
+            "col": 11,
+            "row": 1,
+            "x": 352,
+            "y": 160,
+            "name": "ポインター F",
+            "category": "marker",
+            "walkable": true,
+            "transparent": true,
+            "tags": [
+                "F",
+                "marker"
+            ]
+        },
+        {
+            "tool_id": 2500,
+            "section": "decchip",
+            "col": 12,
+            "row": 0,
+            "x": 384,
+            "y": 128,
+            "name": "ポインター G",
+            "category": "marker",
+            "walkable": true,
+            "transparent": true,
+            "tags": [
+                "G",
+                "marker"
+            ]
+        },
+        {
+            "tool_id": 2600,
+            "section": "decchip",
+            "col": 12,
+            "row": 1,
+            "x": 384,
+            "y": 160,
+            "name": "ポインター H",
+            "category": "marker",
+            "walkable": true,
+            "transparent": true,
+            "tags": [
+                "H",
+                "marker"
+            ]
+        },
+        {
+            "tool_id": 2700,
+            "section": "decchip",
+            "col": 13,
+            "row": 0,
+            "x": 416,
+            "y": 128,
+            "name": "ポインター I",
+            "category": "marker",
+            "walkable": true,
+            "transparent": true,
+            "tags": [
+                "I",
+                "marker"
+            ]
+        },
+        {
+            "tool_id": 2800,
+            "section": "decchip",
+            "col": 13,
+            "row": 1,
+            "x": 416,
+            "y": 160,
+            "name": "ポインター J",
+            "category": "marker",
+            "walkable": true,
+            "transparent": true,
+            "tags": [
+                "J",
+                "marker"
+            ]
+        },
+        {
+            "tool_id": 2900,
+            "section": "decchip",
+            "col": 14,
+            "row": 0,
+            "x": 448,
+            "y": 128,
+            "name": "ポインター K",
+            "category": "marker",
+            "walkable": true,
+            "transparent": true,
+            "tags": [
+                "K",
+                "marker"
+            ]
+        },
+        {
+            "tool_id": 3000,
+            "section": "decchip",
+            "col": 14,
+            "row": 1,
+            "x": 448,
+            "y": 160,
+            "name": "ポインター L",
+            "category": "marker",
+            "walkable": true,
+            "transparent": true,
+            "tags": [
+                "L",
+                "marker"
+            ]
+        },
+        {
+            "tool_id": 3100,
+            "section": "decchip",
+            "col": 15,
+            "row": 0,
+            "x": 480,
+            "y": 128,
+            "name": "ポインター M",
+            "category": "marker",
+            "walkable": true,
+            "transparent": true,
+            "tags": [
+                "M",
+                "marker"
+            ]
+        },
+        {
+            "tool_id": 3200,
+            "section": "decchip",
+            "col": 15,
+            "row": 1,
+            "x": 480,
+            "y": 160,
+            "name": "ポインター N",
+            "category": "marker",
+            "walkable": true,
+            "transparent": true,
+            "tags": [
+                "N",
+                "marker"
+            ]
+        }
+    ]
+}
