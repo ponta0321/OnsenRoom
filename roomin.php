@@ -49,6 +49,14 @@ if(!empty($_GET['tk'])){
 }elseif(!empty($_POST['room_token'])){
     setcookie('room_token',$_POST['room_token'],time()+86400,'/',THIS_DOMAIN);
     $_COOKIE['room_token']=$_POST['room_token'];
+}elseif(!empty($_GET['ro']) && strpos($_GET['ro'],'$tk=')!==false){
+    // 本体 proscess_make-room.php:117,130 の $tk= タイポ対応 (ハンドオーバー §3-2 既知バグ)
+    // 入室 URL が ...&ro=0$tk=rt123 となり tk が別パラメータとして分離されない。
+    // $_GET['ro'] の中から $tk=xxx を抽出して救済。
+    if(preg_match('/\$tk=([^&$]+)/',$_GET['ro'],$m)){
+        setcookie('room_token',$m[1],time()+86400,'/',THIS_DOMAIN);
+        $_COOKIE['room_token']=$m[1];
+    }
 }
 if($login_flag===true){
 	if(checkAvailablePassString($principal_id)===false){
