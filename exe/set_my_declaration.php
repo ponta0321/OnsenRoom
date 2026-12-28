@@ -1,10 +1,13 @@
 <?php
 /*========================================================================
-Phase 3.8 (v2): キャラ単位の宣言完了トグル (Cookie セッション認証)
+Phase 3.8 (v3): キャラ単位の宣言完了トグル (Cookie セッション認証、フラット権限)
 
-PL/GM が所有キャラの「宣言完了」状態を done / not_done に切替える。
+ルームの参加者 (session あり) ならどのキャラでも宣言完了状態を切替可能。
+離席プレイヤのキャラも他プレイヤが代行で進行できるようにするため、
+owner === my_principal 制限は撤廃 (既存 HP/MP/メモ編集と同じフラット権限)。
+荒らしは「ユーザ間で解決」を原則とし、ツール側で制限しない。
+
 認証は $_SESSION['principal_id'] のみ、クライアントから渡される principal は信用しない。
-対象キャラが自分の所有 (char_owner == my_principal) でない場合は 403。
 
 リクエスト: POST /exe/set_my_declaration.php?xml={room_id}
   body (application/json): { "char_id": "...", "done": true | false }
@@ -13,10 +16,12 @@ PL/GM が所有キャラの「宣言完了」状態を done / not_done に切替
   { "char_id": "...", "done": bool, "updated_at": ISO8601 }
 
 データ構造 (gm_store[declaration:state]):
-  { "characters": { "<char_id>": { "done": true, "done_at": "...", "owner": "<pid>" } } }
+  { "characters": { "<char_id>": { "done": true, "done_at": "...", "owner": "<pid>", "set_by": "<pid>" } } }
+  owner  = キャラ本来の所有者 (data.xml char_owner)
+  set_by = 実際に done 操作をしたプレイヤー (監査用)
 
 - 冪等: 既に done=true のときに done=true を送っても 200 (updated_at は更新)
-- イベント: declaration_set を events に記録 (char_id, owner, done)
+- イベント: declaration_set を events に記録 (char_id, owner, set_by, done)
 ========================================================================*/
 
 session_start();
@@ -95,11 +100,7 @@ if ($found_owner === null) {
     echo json_encode(['code' => 'character_not_found']);
     exit;
 }
-if ($found_owner !== $my_principal) {
-    http_response_code(403);
-    echo json_encode(['code' => 'forbidden', 'message' => 'not your character']);
-    exit;
-}
+// Phase 3.8 v3: owner != my_principal でも操作可 (離席対応、フラット権限)
 
 require_once DIR_ROOT . 's/common/ai_gm_db.php';
 require_once DIR_ROOT . 's/common/ai_gm_event_hook.php';
@@ -119,7 +120,12 @@ try {
     $chars = is_object($cur_value['characters']) ? (array)$cur_value['characters'] : $cur_value['characters'];
 
     if ($want_done) {
-        $chars[$char_id] = ['done' => true, 'done_at' => $now, 'owner' => $my_principal];
+        $chars[$char_id] = [
+            'done'    => true,
+            'done_at' => $now,
+            'owner'   => $found_owner,    // キャラ本来の所有者
+            'set_by'  => $my_principal,   // 実際に done にしたプレイヤー (監査用)
+        ];
     } else {
         unset($chars[$char_id]);
     }
@@ -149,7 +155,8 @@ try {
 try {
     ai_gm_hook_event($room_id, 'declaration_set', 'user:' . $my_principal, [
         'char_id'    => $char_id,
-        'owner'      => $my_principal,
+        'owner'      => $found_owner,
+        'set_by'     => $my_principal,
         'done'       => $want_done,
         'actor_mode' => 'cookie_session',
     ]);

@@ -1,17 +1,18 @@
 <?php
 /*========================================================================
-Phase 3.8 (v2): 自分の全キャラの宣言完了状態取得 (Cookie セッション認証)
+Phase 3.8 (v3): 全キャラの宣言完了状態取得 (Cookie セッション認証、フラット権限)
 
 リクエスト: GET /exe/get_my_declaration.php?xml={room_id}
 レスポンス:
   {
     "characters": {
-      "<char_id>": { "done": bool, "done_at": ISO8601 }
+      "<char_id>": { "done": bool, "done_at": ISO8601, "owner": "<pid>" }
     }
   }
 
-- 自分 (session principal_id) が所有するキャラのみを返す
-- UI はこの応答を元に、キャラ一覧の自キャラ行に done チェックボックスを表示
+- v3: owner 制限なし。ルーム内全キャラの done 状態を返す
+  (離席対応のためキャラ一覧全行に done チェックボックスを表示する)
+- 認証はセッションの存在のみ確認 (ルーム参加者相当)
 ========================================================================*/
 
 session_start();
@@ -70,13 +71,11 @@ if ($row) {
         if (is_array($chars)) {
             foreach ($chars as $cid => $entry) {
                 $arr = is_object($entry) ? (array)$entry : (is_array($entry) ? $entry : []);
-                $owner = $arr['owner'] ?? null;
-                if ($owner === $my_principal) {
-                    $result[(string)$cid] = [
-                        'done'    => !empty($arr['done']),
-                        'done_at' => $arr['done_at'] ?? null,
-                    ];
-                }
+                $result[(string)$cid] = [
+                    'done'    => !empty($arr['done']),
+                    'done_at' => $arr['done_at'] ?? null,
+                    'owner'   => $arr['owner'] ?? null,
+                ];
             }
         }
     }

@@ -202,61 +202,70 @@ function CB(HttpObj){
     var memberDiceNumber = resHTTP.getElementsByTagName('d_number');
     var memberDiceResult = resHTTP.getElementsByTagName('d_result');
     var memberDiceRoll = resHTTP.getElementsByTagName('dr_count');
-    var intDiceResult = Number(memberDiceResult[0].textContent);
-    var strDiceSurface = memberDiceSurface[0].textContent;
-    var strDiceNumber = memberDiceNumber[0].textContent;
-    var arrayDiceSurface = strDiceSurface.split(",");
-    var arrayDiceNumber = strDiceNumber.split(",");
-    var textDiceHtml = '';
-    // リール処理
-    var max_no=0;
-    for(j=0;j<arrayDiceSurface.length;j++){
-        max_no=max_no+Number(arrayDiceSurface[j]);
+    // 既存バグ対応: data.xml の <dice> が未補完だと memberDiceResult[0] 等が
+    // undefined になり後続の処理が全部停止してしまう。ダイス処理のみスキップして
+    // キャラ情報など後段の処理は続行する。
+    var _skipDice = (!memberDiceResult[0] || !memberDiceSurface[0] || !memberDiceNumber[0]);
+    var intDiceResult, strDiceSurface, strDiceNumber;
+    if (!_skipDice) {
+        intDiceResult = Number(memberDiceResult[0].textContent);
+        strDiceSurface = memberDiceSurface[0].textContent;
+        strDiceNumber = memberDiceNumber[0].textContent;
     }
-    if(max_no<intDiceResult){
-        max_no = intDiceResult;
-    }
-    var reel_no = String(max_no).length;
-    if(now>(parseInt(memberDiceRoll[0].textContent)*1000)){
-        var dice_sum_total = intDiceResult;
-        textDiceHtml += '<div id="reel_image_box">';
-        for(j=(reel_no-1);j>=0;j--){
-            display_no =  Math.floor(dice_sum_total/Math.pow(10,j));
-            textDiceHtml +=
-                '<img src="'+CONST_URL_ROOT+'images/dicex_' + display_no + '.png" width="44" height="50">';
-            dice_sum_total=dice_sum_total-display_no*Math.pow(10,j);
+    if (!_skipDice) {
+        var arrayDiceSurface = strDiceSurface.split(",");
+        var arrayDiceNumber = strDiceNumber.split(",");
+        var textDiceHtml = '';
+        // リール処理
+        var max_no=0;
+        for(j=0;j<arrayDiceSurface.length;j++){
+            max_no=max_no+Number(arrayDiceSurface[j]);
         }
-        textDiceHtml += '</div>';
-    }else{
-        textDiceHtml += '<div id="reel_image_box">';
-        for(j=0;j<reel_no;j++){
-            textDiceHtml +=
-                '<img src="'+CONST_URL_ROOT+'images/dicexm.gif" width="44" height="50">';
+        if(max_no<intDiceResult){
+            max_no = intDiceResult;
         }
-        textDiceHtml += '</div>';
-    }
-    // ロール処理
-    textDiceHtml += '<div id="dice_image_box">';
-    if(now>(parseInt(memberDiceRoll[0].textContent)*1000)){
-        for(j=0;j<arrayDiceNumber.length;j++){
-            if((arrayDiceSurface[j]==2)||(arrayDiceSurface[j]==4)||(arrayDiceSurface[j]==6)||(arrayDiceSurface[j]==8)||
-               (arrayDiceSurface[j]==10)||(arrayDiceSurface[j]==12)||(arrayDiceSurface[j]==20)){
+        var reel_no = String(max_no).length;
+        if(now>(parseInt(memberDiceRoll[0].textContent)*1000)){
+            var dice_sum_total = intDiceResult;
+            textDiceHtml += '<div id="reel_image_box">';
+            for(j=(reel_no-1);j>=0;j--){
+                display_no =  Math.floor(dice_sum_total/Math.pow(10,j));
                 textDiceHtml +=
-                    '<div class="stopped_dice"><img src="'+CONST_URL_ROOT+'images/dice'+arrayDiceSurface[j]+'_' + arrayDiceNumber[j] + '.png" width="50" height="50"></div>';
+                    '<img src="'+CONST_URL_ROOT+'images/dicex_' + display_no + '.png" width="44" height="50">';
+                dice_sum_total=dice_sum_total-display_no*Math.pow(10,j);
+            }
+            textDiceHtml += '</div>';
+        }else{
+            textDiceHtml += '<div id="reel_image_box">';
+            for(j=0;j<reel_no;j++){
+                textDiceHtml +=
+                    '<img src="'+CONST_URL_ROOT+'images/dicexm.gif" width="44" height="50">';
+            }
+            textDiceHtml += '</div>';
+        }
+        // ロール処理
+        textDiceHtml += '<div id="dice_image_box">';
+        if(now>(parseInt(memberDiceRoll[0].textContent)*1000)){
+            for(j=0;j<arrayDiceNumber.length;j++){
+                if((arrayDiceSurface[j]==2)||(arrayDiceSurface[j]==4)||(arrayDiceSurface[j]==6)||(arrayDiceSurface[j]==8)||
+                   (arrayDiceSurface[j]==10)||(arrayDiceSurface[j]==12)||(arrayDiceSurface[j]==20)){
+                    textDiceHtml +=
+                        '<div class="stopped_dice"><img src="'+CONST_URL_ROOT+'images/dice'+arrayDiceSurface[j]+'_' + arrayDiceNumber[j] + '.png" width="50" height="50"></div>';
+                }
+            }
+        }else{
+            for(j=0;j<arrayDiceNumber.length;j++){
+                if((arrayDiceSurface[j]==2)||(arrayDiceSurface[j]==4)||(arrayDiceSurface[j]==6)||(arrayDiceSurface[j]==8)||
+                   (arrayDiceSurface[j]==10)||(arrayDiceSurface[j]==12)||(arrayDiceSurface[j]==20)){
+                    textDiceHtml +=
+                        '<div class="rolling_dice"><img src="'+CONST_URL_ROOT+'images/dice'+arrayDiceSurface[j]+'m.gif" width="68" height="68"></div>';
+                }
             }
         }
-    }else{
-        for(j=0;j<arrayDiceNumber.length;j++){
-            if((arrayDiceSurface[j]==2)||(arrayDiceSurface[j]==4)||(arrayDiceSurface[j]==6)||(arrayDiceSurface[j]==8)||
-               (arrayDiceSurface[j]==10)||(arrayDiceSurface[j]==12)||(arrayDiceSurface[j]==20)){
-                textDiceHtml +=
-                    '<div class="rolling_dice"><img src="'+CONST_URL_ROOT+'images/dice'+arrayDiceSurface[j]+'m.gif" width="68" height="68"></div>';
-            }
+        textDiceHtml += '</div>';
+        if(document.getElementById('dice_space').innerHTML!=textDiceHtml){
+            document.getElementById('dice_space').innerHTML = textDiceHtml;
         }
-    }
-    textDiceHtml += '</div>';
-    if(document.getElementById('dice_space').innerHTML!=textDiceHtml){
-        document.getElementById('dice_space').innerHTML = textDiceHtml;
     }
     
     // キャラクター情報
@@ -271,6 +280,8 @@ function CB(HttpObj){
     var memberCharOuterUrl = resHTTP.getElementsByTagName('char_outer_url');
     var memberCharMemo = resHTTP.getElementsByTagName('char_memo');
     var memberCharImage = resHTTP.getElementsByTagName('char_image');
+    // Phase 3.7: <initiative_value> は char ごとに 1 つ (順序は char_id と対応)
+    var memberCharInit = resHTTP.getElementsByTagName('initiative_value');
     var noneUpdateCharList = false;
     var memberCharTarget = null;
     // キャラクターの追加
@@ -352,47 +363,45 @@ function CB(HttpObj){
             }else{
                 textCharHtml += '<div class="image"><img id="chesscharNtB'+memberCharId[k].textContent+'" src="'+memberCharImage[k].textContent+'" width="50" border="0" alt="'+memberCharName[k].textContent+'" /></div>';
             }
+            // Phase 3.7+: owner に関わらず全プレイヤが編集可 (離席時の進行不能回避)
+            // サーバ側 (exe/modcharacter.php) はもともと owner チェックしていないため、readonly 属性を外すだけでよい。
+            var _charIdAttr = memberCharId[k].textContent;
+            var _focusAttr = 'onfocus="setActiveInputCharData(\''+_charIdAttr+'\');" onblur="removeActiveInputCharData(\''+_charIdAttr+'\');"';
             textCharHtml += '<p class="physical phy_hp"><img src="'+CONST_URL_ROOT+'images/m_icon86.png" style="vertical-align:middle;" width="12" height="12" border="0" />';
-            textCharHtml += '<input id="ch_'+memberCharId[k].textContent+'" class="pv" type="text" value="'+memberCharHp[k].textContent+'" ';
-            if(memberCharOwner[k].textContent != strPlayerId){
-                textCharHtml += 'readonly';
-            }else{
-                textCharHtml += 'onfocus="setActiveInputCharData(\''+memberCharId[k].textContent+'\');" onblur="removeActiveInputCharData(\''+memberCharId[k].textContent+'\');"';
-            }
-            textCharHtml += '/><span style="padding:0 3px;">/</span>';
-            textCharHtml += '<input id="cmh_'+memberCharId[k].textContent+'" class="mv" type="text" value="'+memberCharMhp[k].textContent+'" ';
-            if(memberCharOwner[k].textContent != strPlayerId){
-                textCharHtml += 'readonly';
-            }else{
-                textCharHtml += 'onfocus="setActiveInputCharData(\''+memberCharId[k].textContent+'\');" onblur="removeActiveInputCharData(\''+memberCharId[k].textContent+'\');"';
-            }
-            textCharHtml += '/></p>';
+            textCharHtml += '<input id="ch_'+_charIdAttr+'" class="pv" type="text" value="'+memberCharHp[k].textContent+'" '+_focusAttr+'/>';
+            textCharHtml += '<span style="padding:0 3px;">/</span>';
+            textCharHtml += '<input id="cmh_'+_charIdAttr+'" class="mv" type="text" value="'+memberCharMhp[k].textContent+'" '+_focusAttr+'/></p>';
             textCharHtml += '<p class="physical phy_mp"><img src="'+CONST_URL_ROOT+'images/m_icon87.png" style="vertical-align:middle;" width="12" height="12" border="0" />';
-            textCharHtml += '<input id="cm_'+memberCharId[k].textContent+'" class="pv" type="text" value="'+memberCharMp[k].textContent+'" ';
-            if(memberCharOwner[k].textContent != strPlayerId){
-                textCharHtml += 'readonly';
-            }else{
-                textCharHtml += 'onfocus="setActiveInputCharData(\''+memberCharId[k].textContent+'\');" onblur="removeActiveInputCharData(\''+memberCharId[k].textContent+'\');"';
-            }
-            textCharHtml += '/><span style="padding:0 3px;">/</span>';
-            textCharHtml += '<input id="cmm_'+memberCharId[k].textContent+'" class="mv" type="text" value="'+memberCharMmp[k].textContent+'" ';
-            if(memberCharOwner[k].textContent != strPlayerId){
-                textCharHtml += 'readonly';
-            }else{
-                textCharHtml += 'onfocus="setActiveInputCharData(\''+memberCharId[k].textContent+'\');" onblur="removeActiveInputCharData(\''+memberCharId[k].textContent+'\');"';
-            }
-            textCharHtml += '/></p>';
-            textCharHtml += '<textarea id="cme_'+memberCharId[k].textContent+'" class="char_smemo" name="detail_a" ';
-            if(memberCharOwner[k].textContent != strPlayerId){
-                textCharHtml += 'readonly';
-            }else{
-                textCharHtml += 'onfocus="setActiveInputCharData(\''+memberCharId[k].textContent+'\');" onblur="removeActiveInputCharData(\''+memberCharId[k].textContent+'\');"';
-            }
-            textCharHtml += '>'+memberCharMemo[k].textContent+'</textarea>';
-            textCharHtml += '</div>';
-            textCharHtml += '</div>';
+            textCharHtml += '<input id="cm_'+_charIdAttr+'" class="pv" type="text" value="'+memberCharMp[k].textContent+'" '+_focusAttr+'/>';
+            textCharHtml += '<span style="padding:0 3px;">/</span>';
+            textCharHtml += '<input id="cmm_'+_charIdAttr+'" class="mv" type="text" value="'+memberCharMmp[k].textContent+'" '+_focusAttr+'/></p>';
+            textCharHtml += '<textarea id="cme_'+_charIdAttr+'" class="char_smemo" name="detail_a" '+_focusAttr+'>'+memberCharMemo[k].textContent+'</textarea>';
+            textCharHtml += '</div>'; // close .char_state (height:80px 固定枠はここまで)
+            // --- Phase 3.7/3.8: initiative + 宣言完了 ---
+            // .char_state の外 (.character_list の直下) に通常フローで配置、
+            // 既存の absolute 配置要素 (phy_hp/phy_mp/image/char_smemo) と重ならない
+            try {
+                var _cid = memberCharId[k] ? memberCharId[k].textContent : '';
+                if (_cid !== '') {
+                    var _initVal = '';
+                    if (memberCharInit && memberCharInit[k] && memberCharInit[k].textContent) {
+                        _initVal = memberCharInit[k].textContent;
+                    }
+                    // Phase 3.7+: owner に関わらず全プレイヤが編集可 (離席時の進行不能回避)
+                    textCharHtml += '<p class="phy_init">';
+                    textCharHtml += '<span class="phy_init_label" title="イニシアチブ値">イニ</span><input id="init_val_'+_cid+'" type="number" step="0.1" value="'+_initVal+'" ';
+                    textCharHtml += 'onblur="if(window.aiGmInitSaveRow)window.aiGmInitSaveRow(\''+_cid+'\',this);" onkeydown="if(event.key===\'Enter\')this.blur();" ';
+                    textCharHtml += 'placeholder="値" title="イニシアチブ値" />';
+                    textCharHtml += '<label><input id="decl_cb_'+_cid+'" type="checkbox" onchange="if(window.aiGmDeclToggle2)window.aiGmDeclToggle2(\''+_cid+'\',this);" title="宣言完了" />宣言完了</label>';
+                    textCharHtml += '</p>';
+                }
+            } catch (_e) { /* initiative/宣言完了エラーで既存キャラ描画を壊さない */ }
+            textCharHtml += '</div>'; // close .character_list
         }
         nodeCharacterSpace.innerHTML=textCharHtml;
+        // 描画後にハイライト・チェックボックス状態を反映
+        if (typeof window.aiGmInitUpdateHighlights === 'function') window.aiGmInitUpdateHighlights();
+        if (typeof window.aiGmDeclUpdateCheckboxes === 'function') window.aiGmDeclUpdateCheckboxes();
     }
     var nodeTarget = null;
     for(k = 0; k < (memberCharOwner.length); k++){
@@ -583,12 +592,15 @@ function CB(HttpObj){
     if(noneUpdateSettingId!='game_imagestrength'){
         var memberGameData = resHTTP.getElementsByTagName('game_imagestrength');
         var elementGameData = document.getElementById("game_imagestrength");
-        if(elementGameData.value!=memberGameData[0].textContent){
-            if(flagOpenRoomStting != 1){
-                elementGameData.value=memberGameData[0].textContent;
+        // 既存バグ対応: <game_imagestrength> 未補完時のガード
+        if(memberGameData[0]){
+            if(elementGameData.value!=memberGameData[0].textContent){
+                if(flagOpenRoomStting != 1){
+                    elementGameData.value=memberGameData[0].textContent;
+                }
             }
+            document.getElementById("boardimage").style.opacity=(memberGameData[0].textContent/10);
         }
-        document.getElementById("boardimage").style.opacity=(memberGameData[0].textContent/10);
     }
     //if(typeof(textDiceBot)!="undefined"){
         if(noneUpdateSettingId!='game_dicebot'){

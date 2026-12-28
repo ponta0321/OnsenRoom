@@ -29,8 +29,7 @@
         <li class="mm_l"><span id="mm_10" class="mm_ck" onClick="pushMainMenu('10');">参加者一覧</span></li>
         <li class="mm_l"><div class="ab_roomname">参:<span id="id_c_participant"><?=$count_participant;?></span>見:<span id="id_c_observer"><?=$count_observer;?></span><span id="id_c_roomname"><?=$room_name;?></span></div></li>
         <li id="ai_gm_chapter_badge_li" class="mm_l" style="display:none;"><span id="ai_gm_chapter_badge" class="mm_ck" style="color:#fff;background:#369;padding:2px 6px;border-radius:3px;" onClick="aiGmChapterOpen();">📖 <span id="ai_gm_chapter_title">—</span></span></li>
-        <li id="ai_gm_decl_badge_li" class="mm_l" style="display:none;"><span id="ai_gm_decl_btn" class="mm_ck" style="color:#fff;background:#666;padding:2px 6px;border-radius:3px;" onClick="aiGmDeclToggle();">○ 宣言完了</span></li>
-        <li id="ai_gm_init_badge_li" class="mm_l" style="display:none;"><span id="ai_gm_init_label" class="mm_ck" style="color:#fff;background:#666;padding:2px 6px;border-radius:3px;">⚔️ イニシ</span>&nbsp;<input id="ai_gm_init_my_input" type="number" step="0.1" style="width:55px;padding:2px;display:none;" onBlur="aiGmInitSetMyValue();" onKeyDown="if(event.key==='Enter'){this.blur();}" placeholder="値" />&nbsp;<span id="ai_gm_init_buttons" style="font-size:10px;"><button type="button" onClick="aiGmInitNextTurn();" style="padding:1px 4px;">次</button>&nbsp;<button type="button" onClick="aiGmInitReset();" style="padding:1px 4px;">R=1</button>&nbsp;<button type="button" onClick="aiGmInitClearAll();" style="padding:1px 4px;">終了</button></span></li>
+        <?php /* Phase 3.7/3.8: 宣言完了・イニシアチブ UI はキャラ一覧 (puw_09) 内に移動 */ ?>
         <li id="ai_gm_rr_badge_li" class="mm_l" style="display:none;"><span id="ai_gm_rr_badge" class="mm_ck" style="color:#fff;background:#c33;padding:2px 6px;border-radius:3px;" onClick="aiGmRrOpenList();">🎲 判定<span id="ai_gm_rr_count">0</span></span></li>
         <li class="mm_l"><span id="mm_97" class="mm_ck" onClick="setDefaultPositionPUW(false);">初期位置に戻す</span></li>
         <li class="mm_r"><a id="mm_98" class="mm_ck" href="<?=URL_ROOT;?>exit.php">退室する</a></li>
@@ -222,6 +221,14 @@
         </div>
         <div class="puw_body">
             <div id="puw_inbody_09" class="puw_inbody">
+                <div id="battle_toolbar" class="battle_toolbar">
+                    <span id="ai_gm_init_label" class="bt_label" style="background:#666;">イニシ</span>
+                    <span class="bt_buttons">
+                        <button type="button" onClick="aiGmInitNextTurn();" title="次手番">次</button>
+                        <button type="button" onClick="aiGmInitReset();" title="ラウンド 1 に戻す">R=1</button>
+                        <button type="button" onClick="aiGmInitClearAll();" title="戦闘終了">終</button>
+                    </span>
+                </div>
                 <div id="character_space"></div>
             </div>
             <?=$observer_flag!=1?'':'<div class="dont_touch_screen"></div>';?>
@@ -814,9 +821,9 @@ document.addEventListener('DOMContentLoaded',function(){
     makeDraggable("#puw_08",{handle:"div.puw_head",cancel:"span.puw_close"});
     makeResizable("#puw_08",{minHeight:340,minWidth:562,alsoResize:"#puw_inbody_08"});
     makeDraggable("#puw_09",{handle:"div.puw_head",cancel:"span.puw_close"});
-    // キャラ一覧は内コンテンツ (.character_list 208px float:left) が固定幅設計のため、
-    // 横可変を禁止 (minWidth=maxWidth=220)
-    makeResizable("#puw_09",{minHeight:150,minWidth:220,maxWidth:220,alsoResize:"#puw_inbody_09"});
+    // Phase 3.7+: キャラ一覧は内部 .character_list (208px float:left) が複数列に並ぶため
+    // 横拡張を許可 (maxWidth 撤廃)。
+    makeResizable("#puw_09",{minHeight:150,minWidth:220,alsoResize:"#puw_inbody_09"});
     makeDraggable("#puw_10",{handle:"div.puw_head",cancel:"span.puw_close"});
     // 参加者一覧も固定幅設計のため、横可変を禁止 (minWidth=maxWidth=220)
     makeResizable("#puw_10",{minHeight:88,minWidth:220,maxWidth:220,alsoResize:"#puw_inbody_10"});

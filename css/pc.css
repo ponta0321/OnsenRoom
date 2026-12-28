@@ -586,6 +586,12 @@ main-room
     margin-top:8px;
     float:left;
     overflow:hidden;
+    background:#fff;
+}
+/* Phase 3.7+: 現手番ハイライト (キャラカード本体を赤枠で囲む、outline だと親の overflow:hidden に食われる) */
+.character_list.char_current{
+    box-shadow:inset 0 0 0 2px #c33;
+    background:#ffe8e8;
 }
 .character_list .top{
     min-height:1px;
@@ -631,6 +637,78 @@ main-room
 }
 .character_list .char_state{
     height:80px;
+}
+/* Phase 3.7/3.8: initiative + 宣言完了 行 (キャラ行末尾、通常フロー) */
+.character_list .phy_init{
+    font-size:10px;
+    padding:3px 4px;
+    border-top:1px dotted #AAA;
+    margin-top:2px;
+    position:static !important; /* .physical の absolute 系クラスとの誤マッチ対策 */
+    clear:both;
+    white-space:nowrap;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    background:#fff;
+    display:flex;
+    gap:4px;
+    align-items:center;
+}
+.character_list .phy_init input[type="number"]{
+    width:50px;
+    text-align:right;
+    background:#fff;
+}
+.character_list .phy_init label{
+    display:inline-flex;
+    align-items:center;
+    gap:2px;
+    background:#fff;
+    padding:1px 3px;
+    border-radius:2px;
+    margin-left:auto;
+}
+.character_list .phy_init input[type="checkbox"]{
+    width:auto;
+    margin:0;
+    vertical-align:middle;
+}
+/* Phase 3.7+: 戦闘ツールバー (puw_09 キャラ一覧の先頭、横全幅固定) */
+.battle_toolbar{
+    position:sticky;
+    top:0;
+    z-index:5;
+    background:#f0f0f0;
+    border-bottom:1px solid #999;
+    padding:3px 4px;
+    font-size:11px;
+    white-space:nowrap;
+    display:flex;
+    gap:3px;
+    align-items:center;
+    clear:both;
+    overflow:hidden;
+}
+.battle_toolbar .bt_label{
+    color:#fff;
+    padding:1px 5px;
+    border-radius:3px;
+    display:inline-block;
+    font-size:10px;
+    flex:0 1 auto;
+    min-width:0;
+    overflow:hidden;
+    text-overflow:ellipsis;
+}
+.battle_toolbar .bt_buttons{
+    margin-left:auto;
+    flex:0 0 auto;
+}
+.battle_toolbar .bt_buttons button{
+    padding:1px 4px;
+    margin:0;
+    font-size:10px;
+    cursor:pointer;
 }
 .character_list .image{
     position:absolute;
