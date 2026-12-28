@@ -27,6 +27,7 @@
         <li class="mm_l"><span id="mm_02" class="<?=$observer_flag!=1?'mm_ck':'mm_no';?>"<?=$observer_flag!=1?' onClick="pushMainMenu(\'02\');"':'';?>>設定</span></li>
         <li class="mm_l"><span id="mm_09" class="mm_ck" onClick="pushMainMenu('09');">キャラ一覧</span></li>
         <li class="mm_l"><span id="mm_10" class="mm_ck" onClick="pushMainMenu('10');">参加者一覧</span></li>
+        <li class="mm_l"><span id="mm_12" class="mm_ck" onClick="pushMainMenu('12');">HO<span id="ai_gm_handout_unread" style="display:none;background:#c33;color:#fff;border-radius:8px;padding:0 5px;margin-left:3px;font-size:10px;">0</span></span></li>
         <li class="mm_l"><div class="ab_roomname">参:<span id="id_c_participant"><?=$count_participant;?></span>見:<span id="id_c_observer"><?=$count_observer;?></span><span id="id_c_roomname"><?=$room_name;?></span></div></li>
         <li id="ai_gm_chapter_badge_li" class="mm_l" style="display:none;"><span id="ai_gm_chapter_badge" class="mm_ck" style="color:#fff;background:#369;padding:2px 6px;border-radius:3px;" onClick="aiGmChapterOpen();">📖 <span id="ai_gm_chapter_title">—</span></span></li>
         <?php /* Phase 3.7/3.8: 宣言完了・イニシアチブ UI はキャラ一覧 (puw_09) 内に移動 */ ?>
@@ -261,6 +262,25 @@
             <?=$observer_flag!=1?'':'<div class="dont_touch_screen"></div>';?>
         </div>
     </div>
+    <div id="puw_12" class="popup_window" style="display:none;">
+        <div class="puw_head" onMousedown="sortPUWzIndex('12')">
+            <table style="width:100%;"><tr>
+                <td class="text_left">ハンドアウト</td>
+                <td class="text_right"><span class="puw_close" onClick="closePopupWindow('12');">&nbsp;</span></td>
+            </tr></table>
+        </div>
+        <div class="puw_body">
+            <div id="puw_inbody_12" class="puw_inbody">
+                <div class="ho_toolbar">
+                    <button type="button" onClick="aiGmHandoutOpenEditor(null);">＋ 新規作成</button>
+                    <button type="button" onClick="aiGmHandoutRefresh();" title="再取得">↻</button>
+                </div>
+                <div id="ai_gm_handout_list"></div>
+                <div id="ai_gm_handout_editor" style="display:none;"></div>
+                <div id="ai_gm_handout_detail" style="display:none;"></div>
+            </div>
+        </div>
+    </div>
     <div id="puw_13" class="popup_window" style="display:none;">
         <div class="puw_head" onMousedown="sortPUWzIndex('13')">
             <table><tr>
@@ -431,6 +451,13 @@ function setDefaultPositionPUW(boot_flag){
     document.getElementById('puw_11').style.top='42px';
     document.getElementById('puw_11').style.left='290px';
     if(boot_flag==true){
+        document.getElementById('puw_inbody_12').style.height='642px';
+        document.getElementById('puw_12').style.width='460px';
+        document.getElementById('puw_12').style.height='680px';
+    }
+    document.getElementById('puw_12').style.top='42px';
+    document.getElementById('puw_12').style.left='290px';
+    if(boot_flag==true){
         document.getElementById('puw_inbody_13').style.height='642px';
         document.getElementById('puw_13').style.width='562px';
         document.getElementById('puw_13').style.height='680px';
@@ -488,6 +515,7 @@ function setDefaultPositionPUW(boot_flag){
         document.getElementById('puw_09').style.left=(parseInt(document.getElementById('puw_09').style.left)+fixDefaultWidth)+'px';
         document.getElementById('puw_10').style.left=(parseInt(document.getElementById('puw_10').style.left)+fixDefaultWidth)+'px';
         document.getElementById('puw_11').style.left=(parseInt(document.getElementById('puw_11').style.left)+fixDefaultWidth)+'px';
+        document.getElementById('puw_12').style.left=(parseInt(document.getElementById('puw_12').style.left)+fixDefaultWidth)+'px';
         document.getElementById('puw_13').style.left=(parseInt(document.getElementById('puw_13').style.left)+fixDefaultWidth)+'px';
         document.getElementById('puw_19').style.left=(parseInt(document.getElementById('puw_19').style.left)+fixDefaultWidth)+'px';
         document.getElementById('puw_20').style.left=(parseInt(document.getElementById('puw_20').style.left)+fixDefaultWidth)+'px';
@@ -829,6 +857,8 @@ document.addEventListener('DOMContentLoaded',function(){
     makeResizable("#puw_10",{minHeight:88,minWidth:220,maxWidth:220,alsoResize:"#puw_inbody_10"});
     makeDraggable("#puw_11",{handle:"div.puw_head",cancel:"span.puw_close"});
     makeResizable("#puw_11",{minHeight:340,minWidth:562,alsoResize:"#puw_inbody_11"});
+    makeDraggable("#puw_12",{handle:"div.puw_head",cancel:"span.puw_close"});
+    makeResizable("#puw_12",{minHeight:300,minWidth:380,alsoResize:"#puw_inbody_12"});
     makeDraggable("#puw_13",{handle:"div.puw_head",cancel:"span.puw_close"});
     makeResizable("#puw_13",{minHeight:120,minWidth:284,alsoResize:"#puw_inbody_13"});
     makeDraggable("#puw_19",{handle:"div.puw_head",cancel:"span.puw_close"});

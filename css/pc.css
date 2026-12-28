@@ -1858,3 +1858,259 @@ textarea:focus{
 }
 
 
+
+/* ========= Phase 3.6 ハンドアウト (puw_12) ========= */
+#puw_inbody_12 {
+    background: #fff;
+    padding: 6px;
+    font-size: 12px;
+}
+.ho_toolbar {
+    display: flex;
+    gap: 6px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid #ddd;
+    margin-bottom: 6px;
+}
+.ho_toolbar button {
+    font-size: 11px;
+    padding: 3px 8px;
+    cursor: pointer;
+}
+.ho_empty {
+    color: #999;
+    text-align: center;
+    padding: 20px 10px;
+    font-size: 11px;
+}
+.ho_items {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+}
+.ho_item {
+    padding: 6px 8px;
+    border: 1px solid #ddd;
+    border-radius: 3px;
+    margin-bottom: 4px;
+    cursor: pointer;
+    background: #fff;
+}
+.ho_item:hover {
+    background: #f0f8ff;
+    border-color: #369;
+}
+.ho_item.ho_unread {
+    border-left: 3px solid #c33;
+    background: #fffaf0;
+}
+.ho_item.ho_draft {
+    background: #f8f8f8;
+    border-style: dashed;
+}
+.ho_row1 {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 3px;
+}
+.ho_row2 {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    font-size: 10px;
+}
+.ho_pc_slot {
+    background: #369;
+    color: #fff;
+    padding: 1px 6px;
+    border-radius: 2px;
+    font-size: 10px;
+    font-weight: bold;
+}
+.ho_title {
+    flex: 1;
+    font-weight: bold;
+    color: #333;
+}
+.ho_badge_unread {
+    background: #c33;
+    color: #fff;
+    padding: 1px 5px;
+    border-radius: 2px;
+    font-size: 10px;
+}
+.ho_badge_draft {
+    background: #999;
+    color: #fff;
+    padding: 1px 5px;
+    border-radius: 2px;
+    font-size: 10px;
+}
+.ho_dest, .ho_vis, .ho_tag {
+    padding: 1px 5px;
+    border-radius: 2px;
+    background: #eee;
+    color: #666;
+}
+.ho_dest_me {
+    background: #d4edda;
+    color: #155724;
+}
+.ho_vis_hidden {
+    background: #f8d7da;
+    color: #721c24;
+}
+.ho_vis_title_only {
+    background: #fff3cd;
+    color: #856404;
+}
+.ho_vis_revealed {
+    background: #d1ecf1;
+    color: #0c5460;
+}
+.ho_tag {
+    background: #e2e3e5;
+    color: #383d41;
+}
+/* 詳細表示 */
+.ho_detail_head {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-bottom: 8px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid #ddd;
+}
+.ho_detail_head button {
+    font-size: 11px;
+    padding: 3px 8px;
+    cursor: pointer;
+}
+.ho_btn_primary {
+    background: #369;
+    color: #fff;
+    border: 1px solid #258;
+}
+.ho_btn_danger {
+    background: #c33;
+    color: #fff;
+    border: 1px solid #a22;
+}
+.ho_detail_title {
+    font-size: 16px;
+    margin: 4px 0;
+}
+.ho_detail_meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    font-size: 10px;
+    margin-bottom: 8px;
+}
+.ho_detail_meta > span {
+    background: #eee;
+    padding: 1px 6px;
+    border-radius: 2px;
+}
+.ho_detail_body {
+    background: #fafafa;
+    border: 1px solid #ddd;
+    padding: 8px;
+    border-radius: 3px;
+    line-height: 1.5;
+    white-space: normal;
+    word-wrap: break-word;
+    margin-bottom: 8px;
+    font-size: 12px;
+}
+.ho_detail_locked {
+    background: #fff3cd;
+    border: 1px solid #ffc107;
+    padding: 10px;
+    border-radius: 3px;
+    text-align: center;
+    color: #856404;
+    margin-bottom: 8px;
+}
+.ho_detail_tags {
+    margin-bottom: 8px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+.ho_detail_footer {
+    color: #999;
+    font-size: 10px;
+    border-top: 1px dotted #ddd;
+    padding-top: 6px;
+    margin-top: 10px;
+}
+/* 編集フォーム */
+.ho_editor_head {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 8px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid #ddd;
+}
+.ho_editor_form {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.ho_editor_form label {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 11px;
+    color: #555;
+}
+.ho_editor_form input[type=text],
+.ho_editor_form input[type=number],
+.ho_editor_form textarea,
+.ho_editor_form select {
+    padding: 4px 6px;
+    border: 1px solid #bbb;
+    border-radius: 2px;
+    font-size: 12px;
+    width: 100%;
+    box-sizing: border-box;
+}
+.ho_editor_form textarea {
+    resize: vertical;
+    font-family: inherit;
+    min-height: 120px;
+}
+.ho_recipients {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 4px;
+    border: 1px solid #ddd;
+    border-radius: 2px;
+    background: #fafafa;
+    max-height: 100px;
+    overflow-y: auto;
+}
+.ho_recipients .ho_pid {
+    flex-direction: row;
+    align-items: center;
+    gap: 3px;
+    padding: 2px 4px;
+    background: #fff;
+    border: 1px solid #eee;
+    border-radius: 2px;
+}
+.ho_editor_actions {
+    display: flex;
+    gap: 8px;
+    padding-top: 6px;
+    border-top: 1px solid #ddd;
+}
+.ho_editor_actions button {
+    padding: 5px 15px;
+    font-size: 12px;
+    cursor: pointer;
+}
