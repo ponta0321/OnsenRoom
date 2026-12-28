@@ -34,6 +34,12 @@ function ai_gm_is_allowed_while_paused($method, $path) {
 
     // ホスト専用 (Cookie 認証) は api_auth 層を通らないので本関数には来ない
 
+    // Phase 3.9: セーフティ一時停止 /safety-pause は停止中も操作許可
+    // - DELETE: 解除できないとデッドロック
+    // - POST: 冪等なので問題なし
+    // - GET: 上記 return true で既に許可済
+    if (preg_match('#/rooms/[^/]+/safety-pause$#', $path)) return true;
+
     // それ以外の書込 (POST/PUT/DELETE) は停止中 NG
     return false;
 }

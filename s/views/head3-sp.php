@@ -17,6 +17,7 @@
 <script type="text/javascript" charset="UTF-8" src="<?=URL_ROOT;?>js/ai_gm_declaration.js?2026122908"></script>
 <script type="text/javascript" charset="UTF-8" src="<?=URL_ROOT;?>js/ai_gm_initiative.js?2026122908"></script>
 <script type="text/javascript" charset="UTF-8" src="<?=URL_ROOT;?>js/ai_gm_handout.js?2026122912"></script>
+<script type="text/javascript" charset="UTF-8" src="<?=URL_ROOT;?>js/ai_gm_safety.js?2026122913"></script>
 <script>
 <?='var original_saver_time='.(time()*1000).';';?>
 var original_client_time=new Date().getTime();

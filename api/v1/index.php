@@ -48,6 +48,7 @@ require_once __DIR__ . '/../../s/common/api_declaration_handlers.php';
 require_once __DIR__ . '/../../s/common/api_initiative_handlers.php';
 require_once __DIR__ . '/../../s/common/api_handout_handlers.php';
 require_once __DIR__ . '/../../s/common/api_token_handlers.php';
+require_once __DIR__ . '/../../s/common/api_safety_handlers.php';
 require_once __DIR__ . '/../../s/common/ai_gm_event_hook.php';
 
 ai_gm_debug('request.enter', ['method' => $_SERVER['REQUEST_METHOD'] ?? '?', 'uri' => $_SERVER['REQUEST_URI'] ?? '?']);
@@ -263,6 +264,13 @@ try {
     }
     if (preg_match('#^/rooms/([^/]+)/tokens$#', $path, $m) && $method === 'POST') {
         ai_gm_handle_post_token($m[1]);
+    }
+
+    // ----- セーフティ一時停止 (Phase 3.9 Xカード相当) -----
+    if (preg_match('#^/rooms/([^/]+)/safety-pause$#', $path, $m)) {
+        if ($method === 'GET')    ai_gm_handle_get_safety_pause($m[1]);
+        if ($method === 'POST')   ai_gm_handle_post_safety_pause($m[1]);
+        if ($method === 'DELETE') ai_gm_handle_delete_safety_pause($m[1]);
     }
 
     if (preg_match('#^/rooms/([^/]+)/room-config$#', $path, $m)) {

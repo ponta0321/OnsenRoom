@@ -32,6 +32,7 @@
         <li id="ai_gm_chapter_badge_li" class="mm_l" style="display:none;"><span id="ai_gm_chapter_badge" class="mm_ck" style="color:#fff;background:#369;padding:2px 6px;border-radius:3px;" onClick="aiGmChapterOpen();">📖 <span id="ai_gm_chapter_title">—</span></span></li>
         <?php /* Phase 3.7/3.8: 宣言完了・イニシアチブ UI はキャラ一覧 (puw_09) 内に移動 */ ?>
         <li id="ai_gm_rr_badge_li" class="mm_l" style="display:none;"><span id="ai_gm_rr_badge" class="mm_ck" style="color:#fff;background:#c33;padding:2px 6px;border-radius:3px;" onClick="aiGmRrOpenList();">🎲 判定<span id="ai_gm_rr_count">0</span></span></li>
+        <li class="mm_l"><span id="ai_gm_safety_btn" class="mm_ck" style="color:#fff;background:#c33;padding:2px 6px;border-radius:3px;" onClick="aiGmSafetyRequest();" title="セッションを一時停止します (匿名)">⚠ 一時停止</span></li>
         <li class="mm_l"><span id="mm_97" class="mm_ck" onClick="setDefaultPositionPUW(false);">初期位置に戻す</span></li>
         <li class="mm_r"><a id="mm_98" class="mm_ck" href="<?=URL_ROOT;?>exit.php">退室する</a></li>
     </ul>
@@ -336,6 +337,7 @@
 </div>
 <div id="notice_box" style="position:fixed;display:inline-block;top:0;left:0;padding:6px;background-color:#FFF;border:1px solid #AAA;border-radius:4px;z-index:99;visibility:hidden;" ></div>
 <div id="loading_box" style="position:fixed;display:none;top:0;left:0;width:208px;height:45px;padding:10px;background-color:#FFF;border:1px solid #AAA;border-radius:4px;z-index:99;" onClick="this.style.display='none';" ><img src="<?=URL_ROOT;?>images/loading2.gif" width="208" height="45" border="0" alt="LOADING..." /></div>
+<div id="ai_gm_safety_overlay" style="display:none;"><!-- Phase 3.9 Xカード相当: ai_gm_safety.js が描画 --></div>
 </body>
 </html>
 <script>

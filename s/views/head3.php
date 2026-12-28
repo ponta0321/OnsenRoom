@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?=$global_page_title;?></title>
 <link rel="stylesheet" type="text/css" href="<?=URL_ROOT;?>css/common.css?2026103102">
-<link rel="stylesheet" type="text/css" href="<?=URL_ROOT;?>css/pc.css?2026122912">
+<link rel="stylesheet" type="text/css" href="<?=URL_ROOT;?>css/pc.css?2026122913">
 <script type="text/javascript" charset="UTF-8" src="<?=URL_ROOT;?>js/dom.js?2026103104"></script>
 <script type="text/javascript" charset="UTF-8" src="<?=URL_ROOT;?>js/draggable.js?2026103104"></script>
 <script type="text/javascript" charset="UTF-8" src="<?=URL_ROOT;?>js/const.js?2026122906"></script>
@@ -17,6 +17,7 @@
 <script type="text/javascript" charset="UTF-8" src="<?=URL_ROOT;?>js/ai_gm_declaration.js?2026122908"></script>
 <script type="text/javascript" charset="UTF-8" src="<?=URL_ROOT;?>js/ai_gm_initiative.js?2026122908"></script>
 <script type="text/javascript" charset="UTF-8" src="<?=URL_ROOT;?>js/ai_gm_handout.js?2026122912"></script>
+<script type="text/javascript" charset="UTF-8" src="<?=URL_ROOT;?>js/ai_gm_safety.js?2026122913"></script>
 <script>
 <?='var original_saver_time='.(time()*1000).';';?>
 var original_client_time=new Date().getTime();
