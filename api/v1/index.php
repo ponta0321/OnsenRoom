@@ -40,6 +40,7 @@ require_once __DIR__ . '/../../s/common/api_events.php';
 require_once __DIR__ . '/../../s/common/api_write_handlers.php';
 require_once __DIR__ . '/../../s/common/api_gm_store.php';
 require_once __DIR__ . '/../../s/common/api_character_handlers.php';
+require_once __DIR__ . '/../../s/common/api_card_handlers.php';
 require_once __DIR__ . '/../../s/common/ai_gm_event_hook.php';
 
 ai_gm_debug('request.enter', ['method' => $_SERVER['REQUEST_METHOD'] ?? '?', 'uri' => $_SERVER['REQUEST_URI'] ?? '?']);
@@ -144,6 +145,20 @@ try {
     }
     if (preg_match('#^/rooms/([^/]+)/board/background$#', $path, $m) && $method === 'POST') {
         ai_gm_handle_post_board_background($m[1]);
+    }
+
+    // ----- カード系 (Priority High #5) -----
+    if (preg_match('#^/rooms/([^/]+)/decks$#', $path, $m) && $method === 'GET') {
+        ai_gm_handle_get_decks($m[1]);
+    }
+    if (preg_match('#^/rooms/([^/]+)/decks/(\d+)/cards$#', $path, $m) && $method === 'GET') {
+        ai_gm_handle_get_deck_cards($m[1], $m[2]);
+    }
+    if (preg_match('#^/rooms/([^/]+)/decks/(\d+)/actions$#', $path, $m) && $method === 'POST') {
+        ai_gm_handle_post_deck_action($m[1], $m[2]);
+    }
+    if (preg_match('#^/rooms/([^/]+)/decks/(\d+)$#', $path, $m) && $method === 'GET') {
+        ai_gm_handle_get_deck($m[1], $m[2]);
     }
     if (preg_match('#^/rooms/([^/]+)/room-config$#', $path, $m)) {
         if ($method === 'GET')   ai_gm_handle_get_room_config($m[1]);
