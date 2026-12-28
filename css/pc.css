@@ -2122,13 +2122,22 @@ textarea:focus{
 }
 
 /* ========= Phase 3.9 セーフティ一時停止 (Xカード相当) ========= */
+/* メインメニュー「⚠ 一時停止」ボタン:
+   「初期位置に戻す」(.mm_ck 既定) と同じデザインを継承し、
+   文字色のみ ほんのり赤を乗せた白にして視認性を上げる (危険ボタンだが威圧しすぎない)。*/
+#main_menu li span#ai_gm_safety_btn.mm_ck {
+    color: #ffecec; /* ほぼ白、ほんのわずかに赤成分 */
+}
+#main_menu li span#ai_gm_safety_btn.mm_ck:hover {
+    color: #ffb8b8; /* hover 時はもう少し赤を強めに (通常の #ffa443 相当) */
+}
 #ai_gm_safety_overlay {
     position: fixed;
     top: 0;
     left: 0;
     right: 0;
     bottom: 0;
-    background: rgba(180, 40, 40, 0.85);
+    background: rgba(0, 0, 0, 0.6); /* 黒の透過。赤より威圧感が少なく、中央の白カードが引き立つ */
     z-index: 100000;
     justify-content: center;
     align-items: center;

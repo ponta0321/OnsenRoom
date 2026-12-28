@@ -32,7 +32,7 @@
         <li id="ai_gm_chapter_badge_li" class="mm_l" style="display:none;"><span id="ai_gm_chapter_badge" class="mm_ck" style="color:#fff;background:#369;padding:2px 6px;border-radius:3px;" onClick="aiGmChapterOpen();">📖 <span id="ai_gm_chapter_title">—</span></span></li>
         <?php /* Phase 3.7/3.8: 宣言完了・イニシアチブ UI はキャラ一覧 (puw_09) 内に移動 */ ?>
         <li id="ai_gm_rr_badge_li" class="mm_l" style="display:none;"><span id="ai_gm_rr_badge" class="mm_ck" style="color:#fff;background:#c33;padding:2px 6px;border-radius:3px;" onClick="aiGmRrOpenList();">🎲 判定<span id="ai_gm_rr_count">0</span></span></li>
-        <li class="mm_l"><span id="ai_gm_safety_btn" class="mm_ck" style="color:#fff;background:#c33;padding:2px 6px;border-radius:3px;" onClick="aiGmSafetyRequest();" title="セッションを一時停止します (匿名)">⚠ 一時停止</span></li>
+        <li class="mm_l"><span id="ai_gm_safety_btn" class="mm_ck" onClick="aiGmSafetyRequest();" title="セッションを一時停止します (匿名、Xカード)">⚠ 一時停止</span></li>
         <li class="mm_l"><span id="mm_97" class="mm_ck" onClick="setDefaultPositionPUW(false);">初期位置に戻す</span></li>
         <li class="mm_r"><a id="mm_98" class="mm_ck" href="<?=URL_ROOT;?>exit.php">退室する</a></li>
     </ul>
