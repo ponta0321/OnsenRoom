@@ -166,6 +166,13 @@ try {
     if (preg_match('#^/rooms/([^/]+)/mapchip$#', $path, $m) && $method === 'GET') {
         ai_gm_handle_get_mapchip($m[1]);
     }
+    // /map/cell を /map より前に (cell を含む URL は cell ハンドラへ)
+    if (preg_match('#^/rooms/([^/]+)/map/cell$#', $path, $m) && $method === 'GET') {
+        ai_gm_handle_get_map_cell($m[1]);
+    }
+    if (preg_match('#^/rooms/([^/]+)/map$#', $path, $m) && $method === 'GET') {
+        ai_gm_handle_get_map($m[1]);
+    }
     if (preg_match('#^/rooms/([^/]+)/room-config$#', $path, $m)) {
         if ($method === 'GET')   ai_gm_handle_get_room_config($m[1]);
         if ($method === 'PATCH') ai_gm_handle_patch_room_config($m[1]);

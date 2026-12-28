@@ -151,3 +151,225 @@ function ai_gm_handle_get_mapchip($room_id) {
         'source'           => $source,
     ]);
 }
+
+// -----------------------------------------------------------------------------
+// GET /rooms/{room_id}/map
+//
+// ルームの背景画像 (game_backimage) + マップチップ + サイドカー JSON メタ (kind=mapsheet)
+// を一括取得。AI GM がルームの地図理解をするためのエントリポイント。
+//
+// レスポンス:
+//   {
+//     "board": {
+//       "background_url": "https://.../dungeon.png" or null,
+//       "background_path_local": "...",
+//       "metadata": {kind=mapsheet} or null,
+//       "board_width": 25,  // data.xml の game_boardwidth
+//       "board_height": 30, // game_boardheight
+//       "cell_px": 32       // game_grid
+//     },
+//     "mapchip": {
+//       "image_url": "...",
+//       "metadata": {kind=mapchip} or null,
+//       "source": "room" | "default"
+//     }
+//   }
+// -----------------------------------------------------------------------------
+
+function ai_gm_handle_get_map($room_id) {
+    $auth = ai_gm_require_auth(['read']);
+    if ($auth['room_id'] !== $room_id) {
+        ai_gm_error(403, 'forbidden_scope', 'Token does not belong to this room');
+    }
+    ai_gm_check_rate_limit($room_id, 'read');
+
+    ai_gm_ensure_room_helpers();
+    $safe_room_id = basename($room_id);
+    if ($safe_room_id !== $room_id || !preg_match('/^[a-zA-Z0-9_-]+$/', $safe_room_id)) {
+        ai_gm_error(400, 'validation_error', 'Invalid room_id');
+    }
+    $room_dir  = DIR_ROOT . 'r/n/' . $safe_room_id . '/';
+    $room_file = $room_dir . 'data.xml';
+    $mirror    = $room_dir . 'data-mirror.xml';
+    if (!file_exists($room_file)) {
+        ai_gm_error(404, 'not_found', 'Room not found');
+    }
+    $xml = autoloadXmlFile($room_file, $mirror);
+    if ($xml === false) {
+        ai_gm_error(500, 'internal_error', 'Failed to load room data');
+    }
+
+    // 背景画像
+    $bg_url = isset($xml->head->game_backimage) ? (string)$xml->head->game_backimage : '';
+    $bg_local = $bg_url !== '' ? ai_gm_resolve_image_path($bg_url) : null;
+    $bg_meta = $bg_local !== null ? ai_gm_load_sidecar_json($bg_local) : null;
+
+    // マップチップ (game_mapchip 未設定なら default)
+    $mapchip_url = isset($xml->head->game_mapchip) ? (string)$xml->head->game_mapchip : '';
+    $mapchip_source = $mapchip_url !== '' ? 'room' : 'default';
+    if ($mapchip_url === '' && defined('URL_DEFAULT_MAPCHIP')) {
+        $mapchip_url = URL_DEFAULT_MAPCHIP;
+    }
+    $mapchip_local = $mapchip_url !== '' ? ai_gm_resolve_image_path($mapchip_url) : null;
+    $mapchip_meta = $mapchip_local !== null ? ai_gm_load_sidecar_json($mapchip_local) : null;
+
+    // ボード寸法
+    $board_w = (int)((string)$xml->head->game_boardwidth ?: 17);
+    $board_h = (int)((string)$xml->head->game_boardheight ?: 20);
+    $grid    = (int)((string)$xml->head->game_grid ?: 32);
+
+    ai_gm_json_response(200, [
+        'board' => [
+            'background_url'        => $bg_url !== '' ? $bg_url : null,
+            'background_path_local' => $bg_local,
+            'metadata'              => $bg_meta,
+            'board_width'           => $board_w,
+            'board_height'          => $board_h,
+            'cell_px'               => $grid,
+        ],
+        'mapchip' => [
+            'image_url'        => $mapchip_url !== '' ? $mapchip_url : null,
+            'image_path_local' => $mapchip_local,
+            'metadata'         => $mapchip_meta,
+            'source'           => $mapchip_source,
+        ],
+    ]);
+}
+
+// -----------------------------------------------------------------------------
+// GET /rooms/{room_id}/map/cell?x=N&y=M
+//
+// 指定セル (x, y) が属する regions と、その上にある features を返す。
+// マップシート (background サイドカー JSON の kind=mapsheet) を参照。
+//
+// レスポンス:
+//   {
+//     "cell": {"x": N, "y": M},
+//     "regions": [{id, name, description, ...}],   // そのセルを含む全 region
+//     "features": [{id, type, name, locked, ...}], // そのセル上の features
+//     "in_bounds": true/false                       // grid_width/height 範囲内か
+//   }
+//
+// マップシートが未設定なら 404 mapsheet_not_available。
+// -----------------------------------------------------------------------------
+
+/**
+ * region の cells[] または bounds にセル (x, y) が含まれるか判定。
+ */
+function ai_gm_region_contains(array $region, $x, $y) {
+    // cells[] 優先
+    if (isset($region['cells']) && is_array($region['cells'])) {
+        foreach ($region['cells'] as $pair) {
+            if (is_array($pair) && count($pair) >= 2) {
+                if ((int)$pair[0] === (int)$x && (int)$pair[1] === (int)$y) return true;
+            }
+        }
+    }
+    // bounds (矩形)
+    if (isset($region['bounds']) && is_array($region['bounds'])) {
+        $b = $region['bounds'];
+        $bx = (int)($b['x'] ?? 0);
+        $by = (int)($b['y'] ?? 0);
+        $bw = (int)($b['w'] ?? 0);
+        $bh = (int)($b['h'] ?? 0);
+        if ($bw > 0 && $bh > 0) {
+            if ($x >= $bx && $x < $bx + $bw && $y >= $by && $y < $by + $bh) return true;
+        }
+    }
+    return false;
+}
+
+function ai_gm_handle_get_map_cell($room_id) {
+    $auth = ai_gm_require_auth(['read']);
+    if ($auth['room_id'] !== $room_id) {
+        ai_gm_error(403, 'forbidden_scope', 'Token does not belong to this room');
+    }
+    ai_gm_check_rate_limit($room_id, 'read');
+
+    if (!isset($_GET['x']) || !isset($_GET['y']) ||
+        !is_numeric($_GET['x']) || !is_numeric($_GET['y'])) {
+        ai_gm_error(400, 'validation_error', 'x and y query parameters (int) are required');
+    }
+    $x = (int)$_GET['x'];
+    $y = (int)$_GET['y'];
+    if ($x < 0 || $y < 0) {
+        ai_gm_error(400, 'validation_error', 'x and y must be >= 0');
+    }
+    if ($x > 999 || $y > 999) {
+        ai_gm_error(400, 'validation_error', 'x and y out of reasonable range');
+    }
+
+    ai_gm_ensure_room_helpers();
+    $safe_room_id = basename($room_id);
+    if ($safe_room_id !== $room_id || !preg_match('/^[a-zA-Z0-9_-]+$/', $safe_room_id)) {
+        ai_gm_error(400, 'validation_error', 'Invalid room_id');
+    }
+    $room_dir  = DIR_ROOT . 'r/n/' . $safe_room_id . '/';
+    $room_file = $room_dir . 'data.xml';
+    $mirror    = $room_dir . 'data-mirror.xml';
+    if (!file_exists($room_file)) {
+        ai_gm_error(404, 'not_found', 'Room not found');
+    }
+    $xml = autoloadXmlFile($room_file, $mirror);
+    if ($xml === false) {
+        ai_gm_error(500, 'internal_error', 'Failed to load room data');
+    }
+
+    $bg_url = isset($xml->head->game_backimage) ? (string)$xml->head->game_backimage : '';
+    if ($bg_url === '') {
+        ai_gm_error(404, 'mapsheet_not_available', 'No background image configured for this room');
+    }
+    $bg_local = ai_gm_resolve_image_path($bg_url);
+    if ($bg_local === null) {
+        ai_gm_error(404, 'mapsheet_not_available',
+            'Background image not accessible for sidecar lookup (external URL?)',
+            ['url' => $bg_url]);
+    }
+    $meta = ai_gm_load_sidecar_json($bg_local);
+    if ($meta === null) {
+        ai_gm_error(404, 'mapsheet_not_available',
+            'No sidecar JSON found for background image',
+            ['expected' => preg_replace('/\.[^.]+$/', '.json', basename($bg_local))]);
+    }
+    if (!isset($meta['kind']) || $meta['kind'] !== 'mapsheet') {
+        ai_gm_error(422, 'wrong_sidecar_kind',
+            'Sidecar JSON found but kind is not "mapsheet"',
+            ['actual_kind' => $meta['kind'] ?? null]);
+    }
+
+    // バウンズチェック
+    $gw = isset($meta['grid_width']) ? (int)$meta['grid_width'] : 0;
+    $gh = isset($meta['grid_height']) ? (int)$meta['grid_height'] : 0;
+    $in_bounds = ($gw === 0 || $gh === 0) ? true : ($x < $gw && $y < $gh);
+
+    // regions マッチング
+    $matched_regions = [];
+    if (isset($meta['regions']) && is_array($meta['regions'])) {
+        foreach ($meta['regions'] as $region) {
+            if (!is_array($region)) continue;
+            if (ai_gm_region_contains($region, $x, $y)) {
+                $matched_regions[] = $region;
+            }
+        }
+    }
+
+    // features マッチング
+    $matched_features = [];
+    if (isset($meta['features']) && is_array($meta['features'])) {
+        foreach ($meta['features'] as $feature) {
+            if (!is_array($feature) || !isset($feature['cell'])) continue;
+            if (is_array($feature['cell']) && count($feature['cell']) >= 2) {
+                if ((int)$feature['cell'][0] === $x && (int)$feature['cell'][1] === $y) {
+                    $matched_features[] = $feature;
+                }
+            }
+        }
+    }
+
+    ai_gm_json_response(200, [
+        'cell'      => ['x' => $x, 'y' => $y],
+        'in_bounds' => $in_bounds,
+        'regions'   => $matched_regions,
+        'features'  => $matched_features,
+    ]);
+}

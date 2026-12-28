@@ -1082,23 +1082,53 @@ function ai_gm_handle_post_board_background($room_id) {
             foreach ($to_del as $f) @unlink($f);
         }
 
+        // サイドカー JSON (metadata フィールド) の同時作成
+        //   マップシート (kind=mapsheet) 等を画像と一緒にアップロード可能に
+        $metadata_written = null;
+        if (isset($body['metadata']) && is_array($body['metadata'])) {
+            $meta = $body['metadata'];
+            // 必須フィールド
+            if (!isset($meta['format_version']) || !isset($meta['kind'])) {
+                // 画像保存はもう完了しているので、メタ無効でもエラーにせず警告ログ
+                error_log('[AI GM] POST /board/background: metadata missing required fields (format_version/kind), skipped');
+            } else {
+                // サイズ上限 (JSON 1MB)
+                $meta_encoded = json_encode($meta, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+                if (strlen($meta_encoded) > 1048576) {
+                    error_log('[AI GM] POST /board/background: metadata too large (>1MB), skipped');
+                } else {
+                    // image フィールドを実ファイル名に強制上書き
+                    $meta['image'] = $filename;
+                    $meta_encoded = json_encode($meta, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+                    $meta_path = $room_dir . pathinfo($filename, PATHINFO_FILENAME) . '.json';
+                    if (file_put_contents($meta_path, $meta_encoded) !== false) {
+                        $metadata_written = basename($meta_path);
+                    } else {
+                        error_log('[AI GM] POST /board/background: metadata write failed');
+                    }
+                }
+            }
+        }
+
         $event_seq = ai_gm_hook_event($room_id, 'board_background_changed', $actor_info['actor'], [
-            'image_file'    => $filename,
-            'image_url'     => $image_url,
-            'before_image'  => $before_bg,
-            'mime'          => $img['mime'],
-            'size'          => $img['size'],
-            'board_changed' => $board_changed,
-            'actor_mode'    => $actor_info['actor_mode'],
+            'image_file'       => $filename,
+            'image_url'        => $image_url,
+            'before_image'     => $before_bg,
+            'mime'             => $img['mime'],
+            'size'             => $img['size'],
+            'board_changed'    => $board_changed,
+            'metadata_written' => $metadata_written,
+            'actor_mode'       => $actor_info['actor_mode'],
         ]);
 
         ai_gm_json_response(200, [
-            'image_file'    => $filename,
-            'image_url'     => $image_url,
-            'mime'          => $img['mime'],
-            'size'          => $img['size'],
-            'before_image'  => $before_bg,
-            'board_changed' => $board_changed,
+            'image_file'       => $filename,
+            'image_url'        => $image_url,
+            'mime'             => $img['mime'],
+            'size'             => $img['size'],
+            'before_image'     => $before_bg,
+            'board_changed'    => $board_changed,
+            'metadata_written' => $metadata_written,
             'seq'           => $event_seq,
         ]);
     } catch (Exception $e) {
