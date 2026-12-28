@@ -45,6 +45,7 @@ require_once __DIR__ . '/../../s/common/api_sidecar_handlers.php';
 require_once __DIR__ . '/../../s/common/api_roll_request_handlers.php';
 require_once __DIR__ . '/../../s/common/api_chapter_handlers.php';
 require_once __DIR__ . '/../../s/common/api_declaration_handlers.php';
+require_once __DIR__ . '/../../s/common/api_initiative_handlers.php';
 require_once __DIR__ . '/../../s/common/ai_gm_event_hook.php';
 
 ai_gm_debug('request.enter', ['method' => $_SERVER['REQUEST_METHOD'] ?? '?', 'uri' => $_SERVER['REQUEST_URI'] ?? '?']);
@@ -211,6 +212,27 @@ try {
     }
     if (preg_match('#^/rooms/([^/]+)/declarations$#', $path, $m) && $method === 'GET') {
         ai_gm_handle_get_declarations($m[1]);
+    }
+
+    // ----- イニシアチブ (Phase 3.7) -----
+    // 順序注意: 子パス (/next-turn, /reset, /clear-all, /active, /set) を /initiative より先にマッチ
+    if (preg_match('#^/rooms/([^/]+)/initiative/next-turn$#', $path, $m) && $method === 'POST') {
+        ai_gm_handle_post_initiative_next_turn($m[1]);
+    }
+    if (preg_match('#^/rooms/([^/]+)/initiative/reset$#', $path, $m) && $method === 'POST') {
+        ai_gm_handle_post_initiative_reset($m[1]);
+    }
+    if (preg_match('#^/rooms/([^/]+)/initiative/clear-all$#', $path, $m) && $method === 'POST') {
+        ai_gm_handle_post_initiative_clear_all($m[1]);
+    }
+    if (preg_match('#^/rooms/([^/]+)/initiative/active$#', $path, $m) && $method === 'POST') {
+        ai_gm_handle_post_initiative_active($m[1]);
+    }
+    if (preg_match('#^/rooms/([^/]+)/initiative/set$#', $path, $m) && $method === 'POST') {
+        ai_gm_handle_post_initiative_set($m[1]);
+    }
+    if (preg_match('#^/rooms/([^/]+)/initiative$#', $path, $m) && $method === 'GET') {
+        ai_gm_handle_get_initiative($m[1]);
     }
 
     if (preg_match('#^/rooms/([^/]+)/room-config$#', $path, $m)) {

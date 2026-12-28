@@ -120,6 +120,8 @@
                 $nodeCharacter->addChild('char_mmp',$char_mmp);
                 $nodeCharacter->addChild('char_outer_url',$outer_url);
                 $nodeCharacter->addChild('char_memo',$char_memo);
+                // Phase 3.7 イニシアチブ値 (初期値 空)。戦闘中のみ数値が入る。
+                $nodeCharacter->addChild('initiative_value','');
                 // 画像処理
                 $base_image_name=preg_replace('^(https?:|)'.URL_ROOT.'^',DIR_ROOT,$char_image);
                 $copy_image_name='char_'.$principal_id.'_'.basename($base_image_name);

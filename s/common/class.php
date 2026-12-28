@@ -91,6 +91,7 @@ class classCharacter{
     public $stand=array(); // 立ち絵  0=name 1=img 2=width 3=height
     public $stand_image='';
     public $created_in_room=0;
+    public $initiative_value=''; // Phase 3.7 戦闘イニシアチブ値 (数値文字列 or 空文字列)
     
     // コンストラクト
     function __construct(){
@@ -117,7 +118,8 @@ class classCharacter{
                      array('tag','tag'),
                      array('outer_url','outer_url'),
                      array('stand_image','stand_image'),
-                     array('created_in_room','created_in_room'));
+                     array('created_in_room','created_in_room'),
+                     array('initiative_value','initiative_value'));
     }
     function getParam($param_tag,$param_value){
         $change_word=array(array('<','＜'),
@@ -175,6 +177,24 @@ class classCharacter{
             return $this->outer_url=$param_value;
         }elseif($param_tag==='created_in_room'){
             return $this->created_in_room=(int)$param_value;
+        }elseif($param_tag==='initiative_value'){
+            // 空文字 or 数値のみ受け入れ、それ以外は空文字扱い
+            $s=trim((string)$param_value);
+            if($s===''){
+                return $this->initiative_value='';
+            }
+            if(is_numeric($s)){
+                $n=(float)$s;
+                if($n<-9999||$n>9999){
+                    return $this->initiative_value='';
+                }
+                // 整数なら int、小数なら最大 2 桁表記
+                if(abs($n-floor($n))<1e-9){
+                    return $this->initiative_value=(string)(int)$n;
+                }
+                return $this->initiative_value=rtrim(rtrim(number_format($n,2,'.',''),'0'),'.');
+            }
+            return $this->initiative_value='';
         }
     }
     function updateRegistrationData(){
