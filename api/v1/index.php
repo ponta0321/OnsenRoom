@@ -47,6 +47,7 @@ require_once __DIR__ . '/../../s/common/api_chapter_handlers.php';
 require_once __DIR__ . '/../../s/common/api_declaration_handlers.php';
 require_once __DIR__ . '/../../s/common/api_initiative_handlers.php';
 require_once __DIR__ . '/../../s/common/api_handout_handlers.php';
+require_once __DIR__ . '/../../s/common/api_token_handlers.php';
 require_once __DIR__ . '/../../s/common/ai_gm_event_hook.php';
 
 ai_gm_debug('request.enter', ['method' => $_SERVER['REQUEST_METHOD'] ?? '?', 'uri' => $_SERVER['REQUEST_URI'] ?? '?']);
@@ -249,6 +250,19 @@ try {
     if (preg_match('#^/rooms/([^/]+)/handouts$#', $path, $m)) {
         if ($method === 'POST') ai_gm_handle_post_handout($m[1]);
         if ($method === 'GET')  ai_gm_handle_get_handouts($m[1]);
+    }
+
+    // ----- コマ (Phase 3.1) -----
+    // 順序注意: /{token_id}/move → /{token_id} → コレクション の順でマッチ
+    if (preg_match('#^/rooms/([^/]+)/tokens/([a-zA-Z0-9_-]+)/move$#', $path, $m) && $method === 'POST') {
+        ai_gm_handle_post_token_move($m[1], $m[2]);
+    }
+    if (preg_match('#^/rooms/([^/]+)/tokens/([a-zA-Z0-9_-]+)$#', $path, $m)) {
+        if ($method === 'PATCH')  ai_gm_handle_patch_token($m[1], $m[2]);
+        if ($method === 'DELETE') ai_gm_handle_delete_token($m[1], $m[2]);
+    }
+    if (preg_match('#^/rooms/([^/]+)/tokens$#', $path, $m) && $method === 'POST') {
+        ai_gm_handle_post_token($m[1]);
     }
 
     if (preg_match('#^/rooms/([^/]+)/room-config$#', $path, $m)) {
