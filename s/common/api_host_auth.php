@@ -44,12 +44,17 @@ function ai_gm_require_host($room_id) {
         ai_gm_error(404, 'not_found', 'Room not found');
     }
 
-    // ルーム XML ロード (既存の autoloadXmlFile を使う、function.php 読込み済み前提)
-    // autoloadXmlFile は内部で basicfunction.php の couting() 等を呼ぶので全てロード
+    // ルーム XML ロード (既存の autoloadXmlFile を使う)
+    // 既存バグ対応: autoloadXmlFile は内部で couting() を呼ぶが、他ハンドラから
+    // exefunction.php だけ require されて function.php 未ロードな中間状態がありうる。
+    // 両方の関数を個別にチェックしてロードする (require_once なので二重ロードは無害)。
     if (!function_exists('autoloadXmlFile')) {
         require_once DIR_ROOT . 's/common/basicfunction.php';
         require_once DIR_ROOT . 's/common/function.php';
         require_once DIR_ROOT . 's/common/exefunction.php';
+    }
+    if (!function_exists('couting')) {
+        require_once DIR_ROOT . 's/common/basicfunction.php';
     }
     $xml = autoloadXmlFile($room_file, $room_mirror);
     if ($xml === false) {
