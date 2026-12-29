@@ -33,6 +33,22 @@ export const DICE_FACE_COUNT = Object.freeze({
 
 export const SUPPORTED_SURFACES = Object.freeze([2, 4, 6, 8, 10, 12, 20]);
 
+// WebGL サポート検出 (非対応ブラウザは overlay 作成をスキップし 2D 画像のみ使う)
+let _webglSupported = null;
+export function isWebGLSupported() {
+  if (_webglSupported !== null) return _webglSupported;
+  try {
+    const canvas = document.createElement('canvas');
+    const gl = canvas.getContext('webgl2')
+            || canvas.getContext('webgl')
+            || canvas.getContext('experimental-webgl');
+    _webglSupported = !!gl;
+  } catch (e) {
+    _webglSupported = false;
+  }
+  return _webglSupported;
+}
+
 export function surfaceToDieKey(surface) {
   return surface === 2 ? 'd2_coin' : `d${surface}`;
 }

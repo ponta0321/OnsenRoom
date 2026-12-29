@@ -28,6 +28,7 @@ import {
   verifyResult,
   isSupportedSurface,
   surfaceToDieKey,
+  isWebGLSupported,
   DICE_FACE_COUNT,
   SETTLE_SUSTAIN_MS,
   MIN_ROLL_MS,
@@ -89,6 +90,7 @@ let lastTick = 0;
 let currentRollKey = null;      // 現在再生中のロールの冪等性キー
 let settledCallback = null;      // 全ダイス停止時のコールバック
 let rollSettledFired = false;    // 現ロールの settled コールバック発火済みフラグ
+let initFailed = false;          // 初期化 (WebGL 非対応・preset ロード失敗等) で機能無効化
 
 // 全ダイス停止 (3D アニメが停止姿勢に到達) した時のコールバックを登録する
 // cb(key) の形で呼ばれる (key は playRoll({ key }) の値)
@@ -98,8 +100,18 @@ export function onRollSettled(cb) {
 
 // -------------------------------------------------------- 初期化
 // parentEl は後方互換引数 (無視)。実際の mount 先は document.body。
+// WebGL 非対応ブラウザや preset/GLB ロード失敗時は initFailed=true になり、
+// 以後 playRoll は何もしない (従来の 2D ダイス表示のみで動作する)。
 export async function initBoardOverlay(parentEl, options = {}) {
   if (renderer) return; // 二重初期化防止
+  if (initFailed) return; // 一度失敗したら再試行しない
+
+  // WebGL サポート検出 (非対応なら 3D は無効、2D のみで動作)
+  if (!isWebGLSupported()) {
+    console.info('[dice3d] WebGL not supported, 3D overlay disabled (2D fallback only)');
+    initFailed = true;
+    return;
+  }
 
   // container を body 直下に配置、viewport 全体、操作素通り。
   // z-index: ボード (1〜3) より上、UI 要素 (trashbox z=99, ダイスウィンドウ, 設定等) より下にする。
@@ -155,8 +167,21 @@ export async function initBoardOverlay(parentEl, options = {}) {
     scene.add(l);
   }
 
-  // preset を先読み (失敗時はキャッチして呼び出し側に通知)
-  await loadPresets(options.presetsUrl);
+  // preset を先読み (失敗時は initFailed=true で 3D を無効化、2D のみで動作)
+  try {
+    await loadPresets(options.presetsUrl);
+  } catch (err) {
+    console.warn('[dice3d] preset load failed, 3D overlay disabled:', err);
+    initFailed = true;
+    // DOM は作ってしまったので掃除
+    if (containerEl && containerEl.parentNode) {
+      containerEl.parentNode.removeChild(containerEl);
+    }
+    containerEl = null;
+    canvasEl = null;
+    renderer = null;
+    return;
+  }
 
   resize();
   window.addEventListener('resize', resize);
@@ -192,6 +217,10 @@ export function clearDice() {
 // totalValue: 合計値 (BCDice の計算込み)
 // options.key: 冪等性キー (省略時はキャッシュしない)
 export async function playRoll(spec, totalValue, options = {}) {
+  if (initFailed) {
+    // WebGL 非対応・preset ロード失敗等で無効化されている (2D のみで動作)
+    return;
+  }
   if (!renderer) {
     console.warn('[dice3d] playRoll called before initBoardOverlay');
     return;
@@ -213,6 +242,14 @@ export async function playRoll(spec, totalValue, options = {}) {
   clearDice();
   currentRollKey = options.key || null;
   rollSettledFired = false;
+
+  // SP (画面幅狭い) の時はダイス数上限で間引く
+  // 上限超過時は 3D をスキップし、2D 画像のみで表示される
+  const isNarrow = window.innerWidth < 768;
+  if (isNarrow && spec.length > (settings.maxDiceOnSp || 5)) {
+    console.info('[dice3d] SP dice count exceeded (' + spec.length + ' > ' + settings.maxDiceOnSp + '), skipping 3D render');
+    return;
+  }
 
   // 対応ダイスだけに絞る
   const filtered = spec.filter(s => DICE_FACE_COUNT[s.die]);
