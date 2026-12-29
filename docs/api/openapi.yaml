@@ -1,13 +1,22 @@
 openapi: 3.0.3
 info:
-  title: Onsenroom AI GM Integration API
+  title: Onsenroom Room Operation API
   version: 1.6.0
   description: |
-    オンセンルームの AI GM 連携 API。エージェント AI が GM の役割を自律的に遂行する機能のための HTTPS JSON API。
+    オンセンルームのルーム操作 API (REST / HTTPS JSON)。
 
-    ユーザ (PL / 人間 GM) 自身の操作代行機能は本 API のスコープ外。
+    ホストがルーム単位で発行する Bearer トークンを使い、外部プログラムから発言・ダイス・キャラ・コマ・カード・ハンドアウト・イニシアチブ 等を操作できる汎用 API。
 
-    認証方式: `Authorization: Bearer <token>` (API キー)。スコープは read / write / gm_store の 3 種。
+    主な利用例:
+      - AI GM (LLM エージェントによるセッション進行支援)
+      - MCP サーバ経由の Claude Desktop など
+      - 自作 bot / 自動化スクリプト (ダイスログ集計、Discord 連携 等)
+      - 別 UI クライアント (スマホ特化、アクセシビリティ特化 等)
+
+    設計の出発点は AI GM 用でしたが、API 自体に AI 専用の制約はありません。
+    内部定数名に `AI_GM_` プレフィックスが残っている箇所がありますが、機能上の制限ではありません。
+
+    認証方式: `Authorization: Bearer <token>`。スコープは read / write / gm_store の 3 種。
 servers:
   - url: https://{host}/api/v1
     variables:

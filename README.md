@@ -46,15 +46,22 @@
 - シナリオセットの呼び出し
 - リプレイのアップロード
 
-### AI GM 連携 (REST API + MCP)
+### ルーム操作 API (Room Operation API)
 
-本体ホストが任意に有効化可能な、外部プログラムからセッション進行を支援するための Bearer トークン認証 API。
+ホストが任意に有効化可能な、外部プログラムからルーム内の各種操作 (発言・ダイス・キャラ・コマ・カード・ハンドアウト・イニシアチブ 等) を行うための Bearer トークン認証 REST API。
 
-- REST API: `GET/POST/PATCH/DELETE /api/v1/...` (チャット・ダイス・キャラ・コマ・カード・ハンドアウト・イニシアチブ・セーフティ・ボードスロット・リソース一覧 等)
-- MCP サーバ連携対応 (Claude Desktop 等から MCP tools 経由で呼出)
-- ホストがトークン発行・スコープ指定・一時停止・監査ログ閲覧をルーム内 UI で操作
+- REST API: `GET/POST/PATCH/DELETE /api/v1/...`
+- ホストがトークン発行・スコープ指定 (`read` / `write` / `gm_store`)・一時停止・監査ログ閲覧をルーム内 UI で操作
 - デフォルト無効 (`s/common/const_ai_gm_defaults.php` の `AI_GM_RUNTIME_ENABLED`)
-- 詳細: [docs/api/README.md](docs/api/README.md) / [docs/api/openapi.yaml](docs/api/openapi.yaml)
+
+主な利用例:
+
+- **AI GM** (LLM が GM 役としてセッション進行を支援)
+- **MCP サーバ** 経由の Claude Desktop 等からの操作
+- 自作 bot / 自動化スクリプト (ダイスログ集計、キャラ状態通知、Discord 連携 等)
+- 別 UI クライアント (スマホ専用クライアント、アクセシビリティ特化 UI 等)
+
+詳細: [docs/api/README.md](docs/api/README.md) / [docs/api/openapi.yaml](docs/api/openapi.yaml)
 
 ---
 
@@ -98,8 +105,8 @@
 
 ## ドキュメント
 
-- **AI GM 連携 API リファレンス**: [docs/api/README.md](docs/api/README.md)
-    - 有効化手順 / 認証スコープ / 全エンドポイント一覧 / エラー表 / curl サンプル / MCP 連携
+- **ルーム操作 API リファレンス**: [docs/api/README.md](docs/api/README.md)
+    - 有効化手順 / 認証スコープ / 全エンドポイント一覧 / エラー表 / curl サンプル / AI GM・MCP 連携例
 - **OpenAPI 定義 (OAS 3.0.3)**: [docs/api/openapi.yaml](docs/api/openapi.yaml)
 - **ドキュメント一覧**: [docs/](docs/)
 

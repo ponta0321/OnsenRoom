@@ -1,13 +1,24 @@
-# オンセンルーム AI GM 連携 API リファレンス
+# オンセンルーム ルーム操作 API リファレンス
 
 本ドキュメントは、オンセンルーム v1.6.0 以降が提供する **REST API (`/api/v1/*`)** の利用者向けリファレンスです。
-主な想定用途は、エージェント AI (LLM など) がホストから発行された Bearer トークンでセッションに接続し、GM 役として進行支援することです。
+ホストが発行した Bearer トークンを使って、外部プログラムからルーム内の各種操作 (発言・ダイス・キャラ・コマ・カード・ハンドアウト・イニシアチブ 等) を行えます。
 
 - **OpenAPI 定義**: [openapi.yaml](openapi.yaml) (OAS 3.0.3)
 - **API バージョン**: v1
 - **アプリバージョン**: v1.6.0 以降
 - **プロトコル**: HTTPS JSON API
 - **認可**: Bearer トークン (ホストがルーム内 UI で発行)
+
+### 主な利用例
+
+- **AI GM** — LLM エージェントがホストから発行された Bearer トークンでセッションに接続し、GM 役として進行支援する
+- **MCP サーバ経由** — Claude Desktop など MCP (Model Context Protocol) クライアントからの操作
+- **自作 bot / 自動化スクリプト** — ダイスログ集計、キャラ状態の外部通知、Discord 連携 等
+- **別 UI クライアント** — スマホ専用クライアント、アクセシビリティ特化 UI 等
+
+> [!NOTE]
+> 本 API は AI GM 用に設計が始まりましたが、設計上の制約から AI 専用になっている部分は無く、任意の外部プログラムから汎用的に利用できます。
+> 内部定数名に `AI_GM_` プレフィックスが残っている箇所がありますが、機能上の制限ではありません。
 
 > [!IMPORTANT]
 > 本 API はデフォルト無効です。サーバ運用者が明示的に有効化しない限り、`/api/v1/*` はすべて `503 service_unavailable` を返します。
@@ -23,7 +34,7 @@
 5. [イベント差分 (seq ベース)](#5-イベント差分-seq-ベース)
 6. [ユーティリティ: ping](#6-ユーティリティ-ping)
 7. [サンプル (curl)](#7-サンプル-curl)
-8. [MCP サーバ連携](#8-mcp-サーバ連携)
+8. [連携例 (MCP / bot / 別 UI)](#8-連携例)
 9. [設計上の注意](#9-設計上の注意)
 
 ---
@@ -62,7 +73,7 @@ location /api/v1/ {
 
 ### 1-3. SQLite の書き込み権限
 
-AI GM 連携は以下の SQLite DB を作成・書き込みます。親ディレクトリに Web サーバの書込権限が必要です。
+本 API 有効化時は以下の SQLite DB を作成・書き込みます。親ディレクトリに Web サーバの書込権限が必要です。
 
 - `DB_ROOT/meta.sqlite` — ルーム有効化状態・トークン・監査ログ
 - `DB_ROOT/r/<room_id>/events.sqlite` — イベント差分 (seq)
@@ -73,13 +84,13 @@ AI GM 連携は以下の SQLite DB を作成・書き込みます。親ディレ
 ### 1-4. ホスト操作による個別ルーム有効化
 
 API が叩けるのは「ホストが明示的に有効化したルーム」のみです。
-ホストはルームの「設定」ウィンドウ → 「AI GM」タブで、
+ホストはルームの「設定」ウィンドウ → 「AI GM」タブ (※ API の UI 窓口。歴史的経緯で名称は AI GM のまま) で、
 
-1. 利用規約の承諾 (ホスト責任で GM 代行機能を使うことへの同意)
-2. **AI GM 連携を有効にする** トグル ON
+1. 利用規約の承諾 (ホスト責任で外部プログラムに API 操作を許可することへの同意)
+2. **API 連携を有効にする** トグル ON
 3. Bearer トークン発行 (スコープ `read` / `write` / `gm_store` を選択、有効期限は 1h / 24h / 7d / 30d)
 
-を順に実施すると、トークンが 1 度だけ平文で表示されます。この文字列を AI エージェント側に設定してください。
+を順に実施すると、トークンが 1 度だけ平文で表示されます。この文字列を API クライアント側に設定してください。
 一度閉じると再表示できません (DB にはハッシュ保存)。
 
 ---
@@ -107,12 +118,12 @@ Accept: application/json
 | `write` | 発言投稿・ダイス・カウンター・コマ操作・ハンドアウト・イニシアチブ・チャプター等の書込 | `POST /rooms/{id}/messages`, `POST /rooms/{id}/dice`, `PATCH /tokens/{id}` |
 | `gm_store` | GM 専用 KV の読み書き (ルーム設定込) | `GET/PUT /rooms/{id}/gm_store/{key}`, `GET/PUT /rooms/{id}/settings` |
 
-`read ⊂ write ⊂ gm_store` の包含関係はありません。エージェントの用途に合わせて複数スコープのトークンを 1 本発行するのが通常の使い方です。
+`read ⊂ write ⊂ gm_store` の包含関係はありません。クライアントの用途に合わせて複数スコープのトークンを 1 本発行するのが通常の使い方です。
 
 ### 2-3. 一時停止 (safety pause / gm-pause) との関係
 
 - **safety pause**: 参加者の誰か 1 人が匿名で発動可能な全セッション停止 (Xカード相当)。発動中は全書込 API が 423 を返す。読取・ホワイトリスト (gm-status, safety-pause 解除) のみ可
-- **gm-pause**: ホストが AI GM の動作のみを一時停止する操作。発動中は AI GM の書込 API が 423、ホストからの手動操作は影響なし
+- **gm-pause**: ホストが API 経由の書込操作のみを一時停止する操作 (歴史的経緯で名称は gm-pause)。発動中は本 API 経由の書込が 423、ホストからの UI 手動操作は影響なし
 
 ---
 
@@ -124,11 +135,11 @@ Accept: application/json
 
 | Method | Path | 用途 |
 |---|---|---|
-| POST | `/host/rooms/{room_id}/enable-ai-gm` | AI GM 連携を有効化 (承諾記録) |
+| POST | `/host/rooms/{room_id}/enable-ai-gm` | ルーム単位で API 連携を有効化 (承諾記録。エンドポイント名は歴史的経緯で `enable-ai-gm`) |
 | POST | `/host/rooms/{room_id}/tokens` | Bearer トークン発行 |
 | GET | `/host/rooms/{room_id}/tokens` | トークン一覧 |
 | DELETE | `/host/rooms/{room_id}/tokens/{token_id}` | トークン失効 |
-| POST | `/host/rooms/{room_id}/gm-pause` | AI GM 一時停止トグル |
+| POST | `/host/rooms/{room_id}/gm-pause` | API 書込の一時停止トグル (ホスト UI 操作は影響なし) |
 | GET | `/host/rooms/{room_id}/audit-log` | 監査ログ閲覧 |
 
 ### 3-2. リソース (ルーム非依存、Bearer `read`)
@@ -156,7 +167,7 @@ Accept: application/json
 | GET | `/rooms/{room_id}/map`, `/map/cell`, `/mapchip` | マッピング情報 |
 | GET | `/rooms/{room_id}/decks`, `/decks/{deck_id}`, `/decks/{deck_id}/cards` | カード系 |
 | GET | `/rooms/{room_id}/dice/{dice_id}` | 過去ダイス結果の取得 |
-| GET | `/rooms/{room_id}/gm-status` | AI GM 動作状態 (有効 / pause / safety pause 等) |
+| GET | `/rooms/{room_id}/gm-status` | API 動作状態 (有効 / pause / safety pause 等) |
 
 ### 3-4. 書込: チャット・ダイス (Bearer `write`)
 
@@ -258,13 +269,13 @@ Accept: application/json
 |---|---|---|
 | 400 | `bad_request` | リクエストパラメータ不正 |
 | 401 | `unauthorized` | トークンなし / 無効 / 失効 |
-| 403 | `forbidden` | スコープ不足 / 別ルームへのアクセス / AI GM 無効ルーム |
+| 403 | `forbidden` | スコープ不足 / 別ルームへのアクセス / API 無効ルーム |
 | 404 | `not_found` | エンドポイント / リソース不在 |
 | 409 | `conflict` | `If-Match` 不一致 (gm_store 楽観ロック) |
 | 423 | `locked` | safety pause 発動中 / gm-pause 発動中 |
 | 429 | `rate_limited` | レート制限超過 (ルーム単位) |
 | 500 | `internal_error` | サーバ内部エラー |
-| 503 | `service_unavailable` | AI GM 連携がサーバ全体で無効 |
+| 503 | `service_unavailable` | 本 API がサーバ全体で無効 |
 
 全エラーレスポンスには `X-Request-Id` ヘッダが付与されます。障害時はこの ID をサーバ運用者に伝えてください。
 
@@ -272,7 +283,7 @@ Accept: application/json
 
 ## 5. イベント差分 (seq ベース)
 
-AI エージェントは `/rooms/{id}/events?since=<last_seq>` を一定間隔でポーリングし、新規イベントだけを差分で取得する想定です。
+API クライアントは `/rooms/{id}/events?since=<last_seq>` を一定間隔でポーリングし、新規イベントだけを差分で取得する想定です。
 
 ```http
 GET /api/v1/rooms/room_abc/events?since=120&limit=50
@@ -365,14 +376,28 @@ curl -H "Authorization: Bearer $TOKEN" \
 
 ---
 
-## 8. MCP サーバ連携
+## 8. 連携例
 
-Claude Desktop 等の MCP (Model Context Protocol) クライアントから本 API を呼ぶ想定の MCP server サンプルも公開予定です (別リポジトリ)。
-現時点では、MCP サーバは本 API を Bearer で叩くシンプルなラッパー構造になります:
+### 8-1. MCP サーバ (Claude Desktop など)
+
+MCP (Model Context Protocol) クライアントから本 API を呼ぶ想定のサンプル MCP サーバも公開予定です (別リポジトリ)。
+MCP サーバは本 API を Bearer で叩くシンプルなラッパー構造になります:
 
 - `read_rooms_state`, `post_message`, `roll_dice`, `change_hp`, ... などの tool を定義
 - 各 tool は上述の REST エンドポイントに対応する HTTP 呼出を行う
 - トークンは MCP サーバの環境変数 `ONSENROOM_API_TOKEN` から読む
+
+### 8-2. 自作 bot / 自動化スクリプト
+
+Bearer トークンがあれば任意の言語から呼べます:
+
+- **Node.js**: `fetch` / `axios` で REST 呼出。`events` ポーリングでログ集計
+- **Python**: `requests` / `httpx`。ダイス結果を外部 BI に流す、Discord webhook に通知、など
+- **GAS / Zapier 等**: 発言トリガ → 外部サービス通知
+
+### 8-3. 別 UI クライアント
+
+スマホ特化 UI、読み上げ対応クライアント、音声入力クライアントなど、既存 Web UI の代替実装も本 API 経由で可能です。
 
 ---
 
@@ -381,12 +406,12 @@ Claude Desktop 等の MCP (Model Context Protocol) クライアントから本 A
 ### 9-1. ルーム XML が SoT
 
 オンセンルームの既存 UI は `r/n/<room_hash>/data.xml` を Single Source of Truth としてポーリングで同期しています。
-AI GM の書込 API はこの XML を更新した上で、イベントを `events.sqlite` に追記する二段構えです。
-AI エージェントが直接 XML を触ることは想定していません (REST 経由のみ)。
+本 API の書込はこの XML を更新した上で、イベントを `events.sqlite` に追記する二段構えです。
+API クライアントが直接 XML を触ることは想定していません (REST 経由のみ)。
 
 ### 9-2. 並列更新
 
-複数エージェントが同時に書込を行うケースは Phase 2 以降の課題です。
+複数クライアントが同時に書込を行うケースは今後の課題です。
 現状は gm_store のみ `If-Match` + ETag による楽観ロックに対応しています。
 その他の書込 API は last-write-wins です。
 
