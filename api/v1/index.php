@@ -49,6 +49,7 @@ require_once __DIR__ . '/../../s/common/api_initiative_handlers.php';
 require_once __DIR__ . '/../../s/common/api_handout_handlers.php';
 require_once __DIR__ . '/../../s/common/api_token_handlers.php';
 require_once __DIR__ . '/../../s/common/api_safety_handlers.php';
+require_once __DIR__ . '/../../s/common/api_board_slot_handlers.php';
 require_once __DIR__ . '/../../s/common/ai_gm_event_hook.php';
 
 ai_gm_debug('request.enter', ['method' => $_SERVER['REQUEST_METHOD'] ?? '?', 'uri' => $_SERVER['REQUEST_URI'] ?? '?']);
@@ -271,6 +272,20 @@ try {
         if ($method === 'GET')    ai_gm_handle_get_safety_pause($m[1]);
         if ($method === 'POST')   ai_gm_handle_post_safety_pause($m[1]);
         if ($method === 'DELETE') ai_gm_handle_delete_safety_pause($m[1]);
+    }
+
+    // ----- ボードスロット (既存 /bs /bl のサーバスロット化) -----
+    // 順序注意: /{slot_id}/restore → /{slot_id} → コレクション
+    if (preg_match('#^/rooms/([^/]+)/board-slots/(slot_(?:default|[a-f0-9]+))/restore$#', $path, $m) && $method === 'POST') {
+        ai_gm_handle_post_board_slot_restore($m[1], $m[2]);
+    }
+    if (preg_match('#^/rooms/([^/]+)/board-slots/(slot_(?:default|[a-f0-9]+))$#', $path, $m)) {
+        if ($method === 'GET')    ai_gm_handle_get_board_slot($m[1], $m[2]);
+        if ($method === 'DELETE') ai_gm_handle_delete_board_slot($m[1], $m[2]);
+    }
+    if (preg_match('#^/rooms/([^/]+)/board-slots$#', $path, $m)) {
+        if ($method === 'POST') ai_gm_handle_post_board_slot($m[1]);
+        if ($method === 'GET')  ai_gm_handle_get_board_slots($m[1]);
     }
 
     if (preg_match('#^/rooms/([^/]+)/room-config$#', $path, $m)) {

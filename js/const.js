@@ -1196,76 +1196,94 @@ function getDomValue(dom){
         return '';
     }
 }
-// ローカルの一時記憶領域にボード情報を保存する
-function saveLocalBD(){
-	if(resBoardData['map_data']){
-		window.localStorage.setItem('map_data',resBoardData['map_data']);
-		window.localStorage.setItem('game_mapping',resBoardData['game_mapping']);
-		window.localStorage.setItem('game_mapchip',resBoardData['game_mapchip']);
-		window.localStorage.setItem('game_backimage',resBoardData['game_backimage']);
-		window.localStorage.setItem('game_boardwidth',resBoardData['game_boardwidth']);
-		window.localStorage.setItem('game_boardheight',resBoardData['game_boardheight']);
-		window.localStorage.setItem('game_syncboardsize',resBoardData['game_syncboardsize']);
-		window.localStorage.setItem('game_grid',resBoardData['game_grid']);
-		openWTL('SWM=ボード情報を一時記憶しました。');
-	}else{
-		openWTL('ERR=ボード情報を一時記憶に失敗しました。');
-	}
-}
-// ローカルの一時記憶領域にあるボード情報を読み込む
-function loadLocalBD(psd_file,room_id,principal_id,locked_eml_ids){
-    var locked_eml_id_list=locked_eml_ids.split(',');
-    for(var i=0;i<locked_eml_id_list.length;i++){
-        document.getElementById(locked_eml_id_list[i]).disabled=true;
-    }
-    var map_data=window.localStorage.getItem('map_data');
-    if(map_data==null){
-        map_data='';
-    }
-    var game_mapping=window.localStorage.getItem('game_mapping');
-    if(game_mapping==null){
-        game_mapping='0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0^0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0^0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0^0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0^0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0^0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0^0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0^0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0^0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0^0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0^0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0^0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0^0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0^0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0^0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0^0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0^0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0^0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0^0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0^0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0';
-    }
-    var game_mapchip=window.localStorage.getItem('game_mapchip');
-    if(game_mapchip==null){
-        game_mapchip=CONST_DEFAULT_URL_MAPCHIP;
-    }
-    var game_backimage=window.localStorage.getItem('game_backimage');
-    if(game_backimage==null){
-        game_backimage='';
-    }
-    var game_boardwidth=window.localStorage.getItem('game_boardwidth');
-    if(game_boardwidth==null){
-        game_boardwidth=17;
-    }
-    var game_boardheight=window.localStorage.getItem('game_boardheight');
-    if(game_boardheight==null){
-        game_boardheight=20;
-    }
-    var game_syncboardsize=window.localStorage.getItem('game_syncboardsize');
-    if(game_syncboardsize==null){
-        game_syncboardsize=0;
-    }
-    var game_grid=window.localStorage.getItem('game_grid');
-    if(game_grid==null){
-        game_grid=5;
-    }
-    postForm(psd_file,{
-        xml:room_id,
-        principal:principal_id,
-        map_data:map_data,
-        game_mapping:game_mapping,
-        game_mapchip:game_mapchip,
-        game_backimage:game_backimage,
-        game_boardwidth:game_boardwidth,
-        game_boardheight:game_boardheight,
-        game_syncboardsize:game_syncboardsize,
-        game_grid:game_grid,
-    },function(data){
-        for(var i=0;i<locked_eml_id_list.length;i++){
-            document.getElementById(locked_eml_id_list[i]).disabled=false;
+// ボード保存 (Phase 3.1-bis: サーバスロット化)
+// 旧実装は localStorage に保存していたが、exe/save_board_slot.php でサーバ側に保存する。
+// 第2引数 (locked_eml_id) と label はオプション。既存シグネチャの引数は無視して OK
+// (サーバ側で現 data.xml の値を直接コピーするため、resBoardData を参照する必要なし)。
+//
+// 使い方:
+//   saveLocalBD()                       // 無名スロット (slot_default) に保存
+//   saveLocalBD(null, null, 'ラベル')   // ラベル付きスロットに保存
+function saveLocalBD(unused_arg1, unused_arg2, label){
+    var room_id = (typeof CONST_ROOM_ID!=='undefined')?CONST_ROOM_ID:'';
+    if(!room_id){ openWTL('ERR=ルーム情報が取得できないため、ボード保存に失敗しました。'); return; }
+    var body = {};
+    if(label && typeof label==='string' && label.length>0){ body.label = label; }
+    fetch(CONST_URL_ROOT+'exe/save_board_slot.php?xml='+encodeURIComponent(room_id),{
+        method:'POST', credentials:'same-origin',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify(body),
+    }).then(function(r){
+        if(r.status!==200 && r.status!==201){
+            return r.text().then(function(t){
+                try{
+                    var j=JSON.parse(t);
+                    openWTL('ERR=ボード保存に失敗しました。'+(j.message||''));
+                }catch(_){
+                    openWTL('ERR=ボード保存に失敗しました。');
+                }
+            });
         }
-        openWTL('SWM=一時記憶したボード情報を読み込みました。');
+        openWTL('SWM=ボード情報を保存しました'+(label?('（'+label+'）'):'（無名スロット）')+'。');
+    }).catch(function(){
+        openWTL('ERR=ボード保存で通信エラーが発生しました。');
+    });
+}
+// ボード読込 (Phase 3.1-bis: サーバスロット化)
+// 旧実装は localStorage から読み出していたが、exe/load_board_slot.php でサーバスロットから復元。
+// 既存シグネチャ (psd_file, room_id, principal_id, locked_eml_ids) は後方互換で受け取るが、
+// psd_file / principal_id は内部で使わない。room_id は CONST_ROOM_ID を優先。
+//
+// 使い方:
+//   loadLocalBD(_,_,_,'id_comment,id_call_name')    // 無名スロットから復元
+//   loadLocalBD(_,_,_,'id',_,'ラベル')              // ラベル付きスロットから復元
+function loadLocalBD(unused_psd_file, unused_room_id, unused_principal_id, locked_eml_ids, slot_id, label){
+    var locked_eml_id_list = (typeof locked_eml_ids==='string' && locked_eml_ids.length>0)
+        ? locked_eml_ids.split(',') : [];
+    for(var i=0;i<locked_eml_id_list.length;i++){
+        var el=document.getElementById(locked_eml_id_list[i]);
+        if(el) el.disabled=true;
+    }
+    function unlock(){
+        for(var i=0;i<locked_eml_id_list.length;i++){
+            var el=document.getElementById(locked_eml_id_list[i]);
+            if(el) el.disabled=false;
+        }
+    }
+    var room_id = (typeof CONST_ROOM_ID!=='undefined') ? CONST_ROOM_ID : (unused_room_id||'');
+    if(!room_id){ unlock(); openWTL('ERR=ルーム情報が取得できないため、ボード読込に失敗しました。'); return; }
+    var body = {};
+    if(slot_id) body.slot_id = slot_id;
+    if(label)   body.label   = label;
+    fetch(CONST_URL_ROOT+'exe/load_board_slot.php?xml='+encodeURIComponent(room_id),{
+        method:'POST', credentials:'same-origin',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify(body),
+    }).then(function(r){
+        if(r.status===404){
+            unlock();
+            openWTL('ERR=ボードスロットが見つかりません。先に「ボード保存」を実行してください。');
+            return;
+        }
+        if(r.status!==200){
+            return r.text().then(function(t){
+                unlock();
+                try{
+                    var j=JSON.parse(t);
+                    openWTL('ERR=ボード読込に失敗しました。'+(j.message||''));
+                }catch(_){
+                    openWTL('ERR=ボード読込に失敗しました。');
+                }
+            });
+        }
+        return r.json().then(function(j){
+            unlock();
+            var lbl = (j && j.label) ? '（'+j.label+'）' : '（無名スロット）';
+            openWTL('SWM=ボード情報を読み込みました'+lbl+'。');
+        });
+    }).catch(function(){
+        unlock();
+        openWTL('ERR=ボード読込で通信エラーが発生しました。');
     });
 }
 function convertJsonTextToObject(json_string){

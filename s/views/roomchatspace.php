@@ -215,10 +215,12 @@ function postPutComment(){
 	if(temp_comment!=""){
 		setChatTextCookie();
 		document.getElementById('id_comment').value='';
-		if(temp_comment=='/bs'){
-			saveLocalBD();
-		}else if(temp_comment=='/bl'){
-			loadLocalBD('<?=URL_ROOT;?>exe/putsettingdata.php','<?=$base_room_file;?>','<?=$principal_id;?>','id_comment,id_call_name');
+		if(temp_comment=='/bs' || temp_comment.indexOf('/bs:')===0){
+			var saveLabel = (temp_comment.indexOf('/bs:')===0) ? temp_comment.substring(4).trim() : null;
+			saveLocalBD(null, null, saveLabel);
+		}else if(temp_comment=='/bl' || temp_comment.indexOf('/bl:')===0){
+			var loadLabel = (temp_comment.indexOf('/bl:')===0) ? temp_comment.substring(4).trim() : null;
+			loadLocalBD(null, null, null, 'id_comment,id_call_name', null, loadLabel);
 		}else{
 			document.getElementById('id_comment').disabled=true;
 			document.getElementById('id_call_name').disabled=true;

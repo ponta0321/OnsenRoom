@@ -411,10 +411,13 @@
         }
         if(cmd_value.length<1){
             return false;
-        }else if(cmd_value=='/bs'){
-            saveLocalBD('<?=URL_ROOT;?>r/n/<?=$base_room_file;?>/data.xml','sslc_'+scene_id);
-        }else if(cmd_value=='/bl'){
-            loadLocalBD('<?=URL_ROOT;?>exe/putsettingdata.php','<?=$base_room_file;?>','<?=$principal_id;?>','sslc_'+scene_id);
+        }else if(cmd_value=='/bs' || cmd_value.indexOf('/bs:')===0){
+            // Phase 3.1-bis: /bs は無名スロット、/bs:<label> はラベル付き
+            var saveLabel = (cmd_value.indexOf('/bs:')===0) ? cmd_value.substring(4).trim() : null;
+            saveLocalBD(null, null, saveLabel);
+        }else if(cmd_value=='/bl' || cmd_value.indexOf('/bl:')===0){
+            var loadLabel = (cmd_value.indexOf('/bl:')===0) ? cmd_value.substring(4).trim() : null;
+            loadLocalBD(null, null, null, 'sslc_'+scene_id, null, loadLabel);
         }else{
             send_speeker=spk_value.trim();
             if(send_speeker.length<1){
@@ -518,10 +521,13 @@
         if(send_comment.length<1){
             displayWTL('コマンドが空白です。<br>解説のみの場合、「次」で進めてください。',50,50,255,0,0);
             return false;
-        }else if(send_comment=='/bs'){
-            saveLocalBD('<?=URL_ROOT;?>r/n/<?=$base_room_file;?>/data.xml','ss_cmd_area,ss_exe_button,ss_exe_button,ss_exenxt_button');
-        }else if(send_comment=='/bl'){
-            loadLocalBD('<?=URL_ROOT;?>exe/putsettingdata.php','<?=$base_room_file;?>','<?=$principal_id;?>','ss_cmd_area,ss_exe_button,ss_exe_button,ss_exenxt_button');
+        }else if(send_comment=='/bs' || send_comment.indexOf('/bs:')===0){
+            // Phase 3.1-bis: /bs は無名スロット、/bs:<label> はラベル付き
+            var saveLabel = (send_comment.indexOf('/bs:')===0) ? send_comment.substring(4).trim() : null;
+            saveLocalBD(null, null, saveLabel);
+        }else if(send_comment=='/bl' || send_comment.indexOf('/bl:')===0){
+            var loadLabel = (send_comment.indexOf('/bl:')===0) ? send_comment.substring(4).trim() : null;
+            loadLocalBD(null, null, null, 'ss_cmd_area,ss_exe_button,ss_exe_button,ss_exenxt_button', null, loadLabel);
         }else{
             var send_speeker=document.getElementById('ss_spk_area').value;
             send_speeker=send_speeker.trim();
