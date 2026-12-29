@@ -1,0 +1,1630 @@
+openapi: 3.0.3
+info:
+  title: Onsenroom AI GM Integration API
+  version: 1.6.0
+  description: |
+    オンセンルームの AI GM 連携 API。エージェント AI が GM の役割を自律的に遂行する機能のための HTTPS JSON API。
+
+    ユーザ (PL / 人間 GM) 自身の操作代行機能は本 API のスコープ外。
+
+    認証方式: `Authorization: Bearer <token>` (API キー)。スコープは read / write / gm_store の 3 種。
+servers:
+  - url: https://{host}/api/v1
+    variables:
+      host:
+        default: trpgonsenroom.com
+        description: ホスト名
+
+security:
+  - BearerAuth: []
+
+tags:
+  - name: state
+    description: ルーム状態・チャット・キャラクター・コマの読取
+  - name: events
+    description: seq 付きイベント差分取得
+  - name: messages
+    description: 発言投稿
+  - name: dice
+    description: ダイス実行
+  - name: counters
+    description: カウンター操作
+  - name: tokens-board
+    description: コマ操作 (Phase 3)
+  - name: scene
+    description: シーン・演出 (Phase 3)
+  - name: gm_store
+    description: GM 専用保管 KV
+  - name: settings
+    description: セッション前設定 KV
+  - name: gm-status
+    description: AI GM 状態
+  - name: host
+    description: ホスト専用 (Cookie 認証、トークン管理・一時停止等)
+
+paths:
+
+  # ============================== 状態読取 ==============================
+
+  /rooms/{room_id}/state:
+    get:
+      tags: [state]
+      summary: ルーム状態スナップショット
+      security: [{ BearerAuth: [read] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RoomState' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /rooms/{room_id}/messages:
+    get:
+      tags: [state, messages]
+      summary: チャット取得（since_seq 差分可）
+      security: [{ BearerAuth: [read] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - name: since_seq
+          in: query
+          schema: { type: integer, default: 0 }
+        - name: channel
+          in: query
+          schema: { type: string, enum: [main, chat, observer] }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 200, maximum: 1000 }
+      responses:
+        '200':
+          description: 成功（gm_store 保有者は全秘匿を復元して返す）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  messages:
+                    type: array
+                    items: { $ref: '#/components/schemas/Message' }
+                  next_seq: { type: integer }
+                  has_more: { type: boolean }
+    post:
+      tags: [messages]
+      summary: 発言投稿（GM/NPC 名義）
+      security: [{ BearerAuth: [write] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PostMessageRequest' }
+      responses:
+        '201':
+          description: 投稿成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PostMessageResponse' }
+        '423': { $ref: '#/components/responses/GmPaused' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /rooms/{room_id}/characters:
+    get:
+      tags: [state]
+      summary: キャラクター一覧
+      security: [{ BearerAuth: [read] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  characters:
+                    type: array
+                    items: { $ref: '#/components/schemas/CharacterSummary' }
+
+  /rooms/{room_id}/characters/{character_id}:
+    get:
+      tags: [state]
+      summary: キャラクター詳細
+      security: [{ BearerAuth: [read] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - $ref: '#/components/parameters/CharacterId'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CharacterDetail' }
+
+  /rooms/{room_id}/board:
+    get:
+      tags: [state]
+      summary: ボード・コマ状態
+      security: [{ BearerAuth: [read] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Board' }
+
+  # ============================== イベント ==============================
+
+  /rooms/{room_id}/events:
+    get:
+      tags: [events]
+      summary: イベント差分取得（ロングポーリング可）
+      security: [{ BearerAuth: [read] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - name: since_seq
+          in: query
+          schema: { type: integer, default: 0 }
+        - name: types
+          in: query
+          schema: { type: string, description: カンマ区切り (e.g. 'chat_posted,dice_rolled') }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 200, maximum: 1000 }
+        - name: wait_seconds
+          in: query
+          description: ロングポーリング最大待ち時間（0 で即返却、最大 25）
+          schema: { type: integer, default: 0, maximum: 25 }
+      responses:
+        '200':
+          description: 成功（空応答は軽量 JSON）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  events:
+                    type: array
+                    items: { $ref: '#/components/schemas/Event' }
+                  next_seq: { type: integer }
+                  has_more: { type: boolean }
+
+  # ============================== ダイス ==============================
+
+  /rooms/{room_id}/dice:
+    post:
+      tags: [dice]
+      summary: ダイス実行（シークレット可）
+      security: [{ BearerAuth: [write] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RollDiceRequest' }
+      responses:
+        '200':
+          description: 構造化ダイス結果
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DiceResult' }
+        '423': { $ref: '#/components/responses/GmPaused' }
+
+  /rooms/{room_id}/dice/{dice_id}:
+    get:
+      tags: [dice]
+      summary: ダイス結果の単体取得
+      security: [{ BearerAuth: [read] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - name: dice_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DiceResult' }
+
+  /rooms/{room_id}/roll-requests:
+    post:
+      tags: [dice]
+      summary: PL への判定要求（Phase 3）
+      security: [{ BearerAuth: [write] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RollRequestCreate' }
+      responses:
+        '201':
+          description: 要求作成
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RollRequest' }
+
+  # ============================== カウンター ==============================
+
+  /rooms/{room_id}/characters/{character_id}/counters:
+    post:
+      tags: [counters]
+      summary: カウンター増減（set / delta、理由・履歴付き）
+      security: [{ BearerAuth: [write] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - $ref: '#/components/parameters/CharacterId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CounterChangeRequest' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CounterChangeResponse' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '423': { $ref: '#/components/responses/GmPaused' }
+
+  # ============================== コマ (Phase 3.1、2026-12-29 再設計版) ==============================
+  # 当初設計の「仮置き → GM 確定」モデルは廃止。シンプルな単一コマ操作 API に再設計。
+  # - 移動/作成/削除は即確定 (仮置き無し)
+  # - GM/PL 区別なし (フラット権限、write スコープ)
+  # - 秘匿コマ操作には gm_store スコープが追加で必要
+  # - 既存の exe/putpositiondata.php (ドラッグ移動) は従来通り並行動作
+  # - トークン発行 (ホスト UI 経由) + Bearer スコープ (read / write / gm_store)
+
+  /rooms/{room_id}/tokens:
+    post:
+      tags: [tokens]
+      summary: コマを新規配置 (即確定)
+      security: [{ BearerAuth: [write] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TokenCreate' }
+      responses:
+        '201':
+          description: 配置成功、token_placed イベント発火
+
+  /rooms/{room_id}/tokens/{token_id}/move:
+    post:
+      tags: [tokens]
+      summary: 既存コマを指定位置に移動 (位置のみ)
+      security: [{ BearerAuth: [write] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - name: token_id
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[a-zA-Z0-9_-]+$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TokenMove' }
+      responses:
+        '200':
+          description: 移動成功、token_moved イベント発火
+
+  /rooms/{room_id}/tokens/{token_id}:
+    patch:
+      tags: [tokens]
+      summary: コマ属性の部分更新
+      security: [{ BearerAuth: [write] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - name: token_id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TokenUpdate' }
+      responses:
+        '200':
+          description: 更新成功、token_updated イベント発火
+    delete:
+      tags: [tokens]
+      summary: コマ削除
+      security: [{ BearerAuth: [write] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - name: token_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: 削除成功、token_removed イベント発火
+
+  # ============================== セーフティ一時停止 (Phase 3.9 Xカード相当) ==============================
+
+  /rooms/{room_id}/safety-pause:
+    get:
+      tags: [safety]
+      summary: セーフティ状態取得 (匿名、誰が押したかは返さない)
+      security: [{ BearerAuth: [read] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      responses:
+        '200':
+          description: 現在状態 ({ active, requested_at, released_at, request_count, am_i_requester, version })
+    post:
+      tags: [safety]
+      summary: セーフティ発動 (Xカード押下、匿名、冪等)
+      description: |
+        誰かが Xカードを押した扱い。is_newly_activated=true なら initial activation、
+        既に active なら false。連動して gm-pause も true に set、AI GM API が 503 を返す。
+        events: safety_pause_requested (requested_by は含めない匿名)。
+      security: [{ BearerAuth: [write] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      responses:
+        '200':
+          description: 発動 (または既に active)、state + is_newly_activated
+    delete:
+      tags: [safety]
+      summary: セーフティ解除 (ホスト or 発動者本人 or AI GM 特権)
+      description: |
+        Cookie 版は creator 判定で host を取る。Bearer では AI GM Bearer (pl_proxy なし) が特権で解除可。
+        is_newly_released=true なら initial release、既に非 active なら false。
+        連動して gm-pause も false に戻し、AI GM API 再開。
+      security: [{ BearerAuth: [write] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      responses:
+        '200':
+          description: 解除 (または既に非 active)、state + is_newly_released
+        '403':
+          description: 解除権限なし (発動者本人でもホストでもない pl_proxy)
+
+  # ============================== ボードスロット (Phase 3.1-bis、既存 /bs /bl のサーバ化) ==============================
+  # 既存シナリオセットの /bs /bl コマンドの保存先を localStorage → サーバ (gm_store) に差替。
+  # ラベル付き複数スロット対応。無名スロット (slot_default) が既存 /bs /bl 互換。
+  # ボードスロット (ラベル付き保存スロットのサーバ側 CRUD)
+
+  /rooms/{room_id}/board-slots:
+    post:
+      tags: [board]
+      summary: 現ボードをラベル付きスロットに一括保存
+      security: [{ BearerAuth: [write] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                label: { type: string, maxLength: 50, description: "省略時は無名スロット (slot_default) に上書き" }
+      responses:
+        '201':
+          description: 保存成功、board_slot_saved イベント発火
+    get:
+      tags: [board]
+      summary: スロット一覧 (メタデータのみ、本体は含まない)
+      security: [{ BearerAuth: [read] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      responses:
+        '200':
+          description: 取得成功
+
+  /rooms/{room_id}/board-slots/{slot_id}:
+    get:
+      tags: [board]
+      summary: スロット詳細取得 (本体データ含む)
+      security: [{ BearerAuth: [read] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - name: slot_id
+          in: path
+          required: true
+          schema: { type: string, pattern: '^slot_(default|[a-f0-9]+)$' }
+      responses:
+        '200':
+          description: 取得成功
+    delete:
+      tags: [board]
+      summary: スロット削除
+      security: [{ BearerAuth: [write] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - name: slot_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: 削除成功、board_slot_deleted イベント発火
+
+  /rooms/{room_id}/board-slots/{slot_id}/restore:
+    post:
+      tags: [board]
+      summary: スロットで現ボードを一括復元 (上書き)
+      description: |
+        破壊的操作: 現在のコマ配置・背景・BGM 設定が全部消えて保存時点の状態に戻る。
+        confirm フラグは不要 (既存 /bl 互換のため、2 段確認を入れない)。
+      security: [{ BearerAuth: [write] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - name: slot_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: 復元成功、board_slot_restored イベント発火
+
+  # ============================== シーン・演出 ==============================
+  # /rooms/{room_id}/scene: 2026-12-29 見送り (実装しない)
+  #   - 当初設計の「シーン変更」は既存シナリオセット (ss/<sno>.xml、個人 localStorage) の
+  #     共有化を意図していたが、既存 UI は各ブラウザ独立の軽量機能として維持する方針に決定
+  #   - AI GM が同等の効果を得たい場合は既存 POST /messages でシーン cmd を発言すれば十分
+  #   - 類似目的 (軽量場面マーカー) は Phase 3.5-bis 「章 (chapter)」 (/chapter) でカバー済
+
+  /rooms/{room_id}/handouts:
+    post:
+      tags: [scene]
+      summary: ハンドアウト作成 (Phase 3.6)
+      security: [{ BearerAuth: [write] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/HandoutCreate' }
+      responses:
+        '201':
+          description: 作成成功。handout_created イベント発火
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  handout: { $ref: '#/components/schemas/Handout' }
+                  seq: { type: integer }
+    get:
+      tags: [scene]
+      summary: ハンドアウト一覧 (可視範囲フィルタ付き)
+      description: |
+        AI GM 視点 (pl_proxy なし Bearer) は全 HO 可視 (draft/hidden 含む、本文可視、read_receipts 付き)。
+        参加者視点 (pl_proxy / Cookie session) は可視範囲でフィルタされた一覧。
+      security: [{ BearerAuth: [read] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      responses:
+        '200':
+          description: 取得成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  handouts:
+                    type: array
+                    items: { $ref: '#/components/schemas/Handout' }
+                  total: { type: integer }
+
+  /rooms/{room_id}/handouts/{handout_id}:
+    get:
+      tags: [scene]
+      summary: ハンドアウト詳細
+      security: [{ BearerAuth: [read] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - name: handout_id
+          in: path
+          required: true
+          schema: { type: string, pattern: '^ho_[a-f0-9]+$' }
+      responses:
+        '200':
+          description: 取得成功
+        '404':
+          description: 可視範囲外または存在しない
+    patch:
+      tags: [scene]
+      summary: ハンドアウト部分更新
+      security: [{ BearerAuth: [write] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - name: handout_id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/HandoutUpdate' }
+      responses:
+        '200':
+          description: 更新成功。handout_updated イベント発火
+    delete:
+      tags: [scene]
+      summary: ハンドアウト削除
+      security: [{ BearerAuth: [write] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - name: handout_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: 削除成功。handout_deleted イベント発火
+
+  /rooms/{room_id}/handouts/{handout_id}/reveal:
+    post:
+      tags: [scene]
+      summary: ハンドアウト公開/回収
+      description: |
+        revealed=true で visibility=revealed + status=published にし revealed_at/revealed_by を記録。
+        revealed=false で visibility=hidden に戻す。recipients を追加指定すると宛先に累積追加。
+      security: [{ BearerAuth: [write] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - name: handout_id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/HandoutReveal' }
+      responses:
+        '200':
+          description: 公開成功。handout_revealed イベント発火
+
+  /rooms/{room_id}/initiative:
+    post:
+      tags: [scene]
+      summary: イニシアチブ・現在手番（Phase 3+）
+      security: [{ BearerAuth: [write] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InitiativeSet' }
+      responses:
+        '200':
+          description: 成功
+
+  # ============================== GM 専用保管 ==============================
+
+  /rooms/{room_id}/gm_store/{key}:
+    get:
+      tags: [gm_store]
+      summary: GM 専用 KV 単一取得
+      security: [{ BearerAuth: [gm_store] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - name: key
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GmStoreEntry' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [gm_store]
+      summary: GM 専用 KV 書込（competeing_version で楽観ロック）
+      security: [{ BearerAuth: [gm_store] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - name: key
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GmStorePut' }
+      responses:
+        '200':
+          description: 更新
+        '201':
+          description: 新規作成
+        '409': { $ref: '#/components/responses/VersionConflict' }
+    delete:
+      tags: [gm_store]
+      summary: GM 専用 KV 削除
+      security: [{ BearerAuth: [gm_store] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - name: key
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '204':
+          description: 削除成功
+
+  /rooms/{room_id}/gm_store:
+    get:
+      tags: [gm_store]
+      summary: GM 専用 KV 検索（プレフィックス・タグ）
+      security: [{ BearerAuth: [gm_store] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - name: prefix
+          in: query
+          schema: { type: string, description: "例: 'fact:'" }
+        - name: tag
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 100, maximum: 500 }
+        - name: cursor
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  entries:
+                    type: array
+                    items: { $ref: '#/components/schemas/GmStoreEntry' }
+                  next_cursor: { type: string, nullable: true }
+
+  /rooms/{room_id}/gm_store/batch:
+    post:
+      tags: [gm_store]
+      summary: GM 専用 KV 一括取得 / 一括書込（セッション開始・GM 交代用）
+      security: [{ BearerAuth: [gm_store] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GmStoreBatchRequest' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GmStoreBatchResponse' }
+
+  # ============================== セッション前設定 KV ==============================
+
+  /rooms/{room_id}/settings:
+    get:
+      tags: [settings]
+      summary: セッション前設定（gm_store の setting:* 名前空間）
+      security: [{ BearerAuth: [gm_store] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                description: 構造はサーバで検証しない。アプリ側の責務
+                additionalProperties: true
+    put:
+      tags: [settings]
+      summary: 設定全置換 or 部分マージ
+      security: [{ BearerAuth: [gm_store] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - name: merge
+          in: query
+          schema: { type: boolean, default: false }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: 成功
+
+  # ============================== AI GM 状態 ==============================
+
+  /rooms/{room_id}/gm-status:
+    get:
+      tags: [gm-status]
+      summary: AI GM 状態取得
+      security: [{ BearerAuth: [read] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GmStatus' }
+    post:
+      tags: [gm-status]
+      summary: AI GM 状態報告（一時停止中もホワイトリストで通る）
+      security: [{ BearerAuth: [write] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GmStatusUpdate' }
+      responses:
+        '200':
+          description: 成功
+
+  # ============================== リソース (サーバ共通リスト、ルーム非依存、2026-12-29) ==============================
+  # s/list/* の 6 種を JSON 化して公開。AI GM が patch_room_config / place_token の有効値を調べる用。
+  # Bearer read のみ、Cache-Control: public, max-age=86400 (ミドルウェアで no-store が付く場合あり)。
+  # リソース一覧 API (サーバ共通: ダイスボット / TRPG システム / 背景 / BGM / コマ / カード)
+
+  /resources/dicebots:
+    get:
+      tags: [resources]
+      summary: BCDice ダイスボット一覧
+      security: [{ BearerAuth: [read] }]
+      responses:
+        '200':
+          description: "{dicebots: [{key, name, system_id}, ...], total}"
+
+  /resources/trpg-systems:
+    get:
+      tags: [resources]
+      summary: TRPG システム一覧 (g01〜g999)
+      security: [{ BearerAuth: [read] }]
+      responses:
+        '200':
+          description: "{systems: [{id, name}, ...], total}"
+
+  /resources/backgrounds:
+    get:
+      tags: [resources]
+      summary: 公式配布 背景画像 URL 一覧
+      security: [{ BearerAuth: [read] }]
+      responses:
+        '200':
+          description: "{items: [{url, label}, ...], total, notice}"
+
+  /resources/music:
+    get:
+      tags: [resources]
+      summary: 公式配布 BGM URL 一覧
+      security: [{ BearerAuth: [read] }]
+      responses:
+        '200':
+          description: "{items: [{url, label}, ...], total, notice}"
+
+  /resources/chessmen:
+    get:
+      tags: [resources]
+      summary: 公式配布 コマ画像一覧 (カラー駒、マーキング等)
+      security: [{ BearerAuth: [read] }]
+      responses:
+        '200':
+          description: "{chessmen: [{image_url, token_id_prefix, group, width_px, height_px, offset_x, offset_y, category, label}, ...], total}"
+
+  /resources/cardsets:
+    get:
+      tags: [resources]
+      summary: 公式配布 カードセット XML 一覧
+      security: [{ BearerAuth: [read] }]
+      responses:
+        '200':
+          description: "{items: [{url, label}, ...], total}"
+
+  # ============================== ホスト専用（Cookie 認証） ==============================
+
+  /host/rooms/{room_id}/enable-ai-gm:
+    post:
+      tags: [host]
+      summary: AI GM 有効化（全 PL 同意確認フロー付き）
+      security: [{ CookieAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled: { type: boolean }
+      responses:
+        '202':
+          description: 同意待ち
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, enum: [awaiting_consent, enabled] }
+                  pending_consents:
+                    type: array
+                    items: { type: string, description: 未同意の participant_id }
+
+  /host/rooms/{room_id}/tokens:
+    get:
+      tags: [host]
+      summary: 発行済みトークン一覧
+      security: [{ CookieAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tokens:
+                    type: array
+                    items: { $ref: '#/components/schemas/TokenSummary' }
+    post:
+      tags: [host]
+      summary: AI GM トークン発行
+      security: [{ CookieAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TokenIssueRequest' }
+      responses:
+        '201':
+          description: 発行成功（平文トークンはここだけで返す）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TokenIssueResponse' }
+
+  /host/rooms/{room_id}/tokens/{token_id}:
+    delete:
+      tags: [host]
+      summary: トークン失効
+      security: [{ CookieAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - name: token_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '204':
+          description: 失効成功
+
+  /host/rooms/{room_id}/gm-pause:
+    post:
+      tags: [host]
+      summary: AI GM 一時停止・再開
+      security: [{ CookieAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                paused: { type: boolean }
+      responses:
+        '200':
+          description: 成功
+
+  /host/rooms/{room_id}/audit-log:
+    get:
+      tags: [host]
+      summary: 監査ログ参照
+      security: [{ CookieAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - name: since
+          in: query
+          schema: { type: string, format: date-time }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  entries:
+                    type: array
+                    items: { $ref: '#/components/schemas/AuditLogEntry' }
+
+components:
+
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+    CookieAuth:
+      type: apiKey
+      in: cookie
+      name: PHPSESSID
+
+  parameters:
+    RoomId:
+      name: room_id
+      in: path
+      required: true
+      schema: { type: string }
+    CharacterId:
+      name: character_id
+      in: path
+      required: true
+      schema: { type: string }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema: { type: string }
+
+  responses:
+    Unauthorized:
+      description: トークン不正・期限切れ
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            code: unauthorized
+            message: Token invalid or expired
+    Forbidden:
+      description: スコープ不足
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            code: forbidden_scope
+            message: Required scope 'gm_store' not granted
+    NotFound:
+      description: 対象が存在しない
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { code: not_found }
+    VersionConflict:
+      description: 楽観ロック失敗
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            code: version_conflict
+            message: expected_version does not match current version
+            current_version: 42
+    ValidationError:
+      description: 入力検証失敗（delta を数値化不能カウンターに適用等）
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            code: validation_error
+            message: counter 'STATUS' is not numeric; delta cannot be applied
+    GmPaused:
+      description: AI GM 一時停止中（書込拒否、読取と gm-status は通る）
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            code: gm_paused
+            message: AI GM is paused by host. Resume to continue writing.
+    RateLimited:
+      description: レート制限超過
+      headers:
+        Retry-After: { schema: { type: integer } }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            code: rate_limited
+            retry_after: 2
+
+  schemas:
+
+    Error:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          enum:
+            - unauthorized
+            - forbidden_scope
+            - not_found
+            - version_conflict
+            - idempotency_conflict
+            - rate_limited
+            - validation_error
+            - gm_paused
+        message: { type: string }
+        detail:
+          type: object
+          additionalProperties: true
+
+    RoomState:
+      type: object
+      properties:
+        room_id: { type: string }
+        room_name: { type: string }
+        system: { type: string, description: "ダイスボットシステム名" }
+        current_seq: { type: integer }
+        participants:
+          type: array
+          items: { $ref: '#/components/schemas/Participant' }
+        scene:
+          type: object
+          properties:
+            name: { type: string, nullable: true }
+            background_url: { type: string, nullable: true }
+            bgm:
+              type: object
+              properties:
+                url: { type: string, nullable: true }
+                playing: { type: boolean }
+        counters:
+          type: array
+          items:
+            type: object
+            properties:
+              character_id: { type: string }
+              counter_name: { type: string }
+              value_numeric: { type: number, nullable: true }
+              value_raw: { type: string }
+        ai_gm_enabled: { type: boolean }
+        ai_gm_paused: { type: boolean }
+        settings_public:
+          type: object
+          description: 公開分のセッション前設定
+          additionalProperties: true
+
+    Participant:
+      type: object
+      properties:
+        participant_id: { type: string }
+        nickname: { type: string }
+        role:
+          type: string
+          enum: [host, gm, player, observer]
+        online: { type: boolean }
+        last_active_at: { type: string, format: date-time, nullable: true }
+
+    Message:
+      type: object
+      properties:
+        message_id: { type: string }
+        seq: { type: integer }
+        channel: { type: string, enum: [main, chat, observer] }
+        author:
+          type: object
+          properties:
+            participant_id: { type: string, nullable: true }
+            character_id: { type: string, nullable: true }
+            display_name: { type: string }
+        text: { type: string }
+        visibility:
+          type: object
+          properties:
+            kind: { type: string, enum: [public, whisper, plot, secret] }
+            recipients:
+              type: array
+              items: { type: string }
+        occurred_at: { type: string, format: date-time }
+
+    PostMessageRequest:
+      type: object
+      required: [text]
+      properties:
+        text: { type: string }
+        channel: { type: string, enum: [main, chat, observer], default: main }
+        author_display_name: { type: string, description: "GM 名義、NPC 名義" }
+        character_id: { type: string, nullable: true, description: "立ち絵指定" }
+        visibility:
+          type: object
+          properties:
+            kind: { type: string, enum: [public, whisper, plot, secret], default: public }
+            recipients:
+              type: array
+              items: { type: string, description: participant_id }
+        chat_color: { type: string, nullable: true, description: "#RRGGBB" }
+        stand_img: { type: string, nullable: true, description: "立ち絵 URL" }
+
+    PostMessageResponse:
+      type: object
+      properties:
+        message_id: { type: string }
+        seq: { type: integer }
+
+    CharacterSummary:
+      type: object
+      properties:
+        character_id: { type: string }
+        owner_participant_id: { type: string }
+        name: { type: string }
+        image_url: { type: string, nullable: true }
+        counters:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              value_numeric: { type: number, nullable: true }
+              value_raw: { type: string }
+
+    CharacterDetail:
+      allOf:
+        - $ref: '#/components/schemas/CharacterSummary'
+        - type: object
+          properties:
+            tags:
+              type: object
+              additionalProperties: { type: string }
+              description: タグ記法をパースしたキー・値
+            macros:
+              type: array
+              items:
+                type: object
+                properties:
+                  name: { type: string }
+                  command: { type: string }
+            raw_detail:
+              type: string
+              description: 自由文原本
+
+    Board:
+      type: object
+      properties:
+        map_id: { type: string }
+        map_image_url: { type: string, nullable: true }
+        board_width_px: { type: integer }
+        board_height_px: { type: integer }
+        grid:
+          type: object
+          nullable: true
+          description: Phase 3 以降で設定
+          properties:
+            px_per_cell: { type: number }
+            game_unit_per_cell: { type: number, nullable: true }
+            game_unit_name: { type: string, nullable: true }
+        tokens:
+          type: array
+          items: { $ref: '#/components/schemas/BoardToken' }
+
+    BoardToken:
+      type: object
+      properties:
+        token_id: { type: string }
+        character_id: { type: string, nullable: true }
+        display_name: { type: string }
+        image_url: { type: string, nullable: true }
+        confirmed_position:
+          type: object
+          properties:
+            map_id: { type: string }
+            x: { type: number }
+            y: { type: number }
+        proposed_position:
+          type: object
+          nullable: true
+          properties:
+            map_id: { type: string }
+            x: { type: number }
+            y: { type: number }
+            proposed_by: { type: string }
+        width_px: { type: integer }
+        height_px: { type: integer }
+        rotation_deg: { type: number, default: 0 }
+        secret: { type: boolean, default: false }
+        visible: { type: boolean, default: true }
+
+    Event:
+      type: object
+      description: |
+        イベント。payload の内容はスコープに応じてマスキングされる (01 §7.2.1)。
+        - read スコープのみ: 秘匿本文 (chat_posted の text プレフィックス付き本文、dice_rolled の secret=true 時の出目) はマスク
+        - gm_store スコープ保有: 全復元 (秘匿本文・シークレットダイス結果を含む)
+      properties:
+        seq: { type: integer }
+        type:
+          type: string
+          enum:
+            - chat_posted
+            - dice_rolled
+            - counter_changed
+            - character_updated
+            - participant_joined
+            - participant_left
+            # - scene_changed: 2026-12-29 見送り (シーン変更 API 自体を実装せず、既存シナリオセットは個人 localStorage のまま)
+            # - token_proposed, token_confirmed: 廃止 (2026-12-29, 仮置き/確定モデル不採用)
+            # Phase 3.1 (2026-12-29 再設計) の単一コマ操作イベント:
+            - token_placed
+            - token_moved
+            - token_updated
+            - token_removed
+            - board_slot_saved
+            - board_slot_restored
+            - board_slot_deleted
+            - declaration_completed
+            - safety_pause_requested
+            - safety_pause_released
+            - roll_requested
+            - roll_answered
+            - handout_created
+            - handout_updated
+            - handout_revealed
+            - handout_read
+            - handout_deleted
+            - gm_status_changed
+            - safety_pause_requested
+        occurred_at: { type: string, format: date-time }
+        actor: { type: string, nullable: true }
+        payload:
+          type: object
+          additionalProperties: true
+          description: |
+            chat_posted の場合、text は秘匿本文マスキング適用済み。
+            dice_rolled の場合、secret=true かつ recipients 外のときは rands/total/success が null。
+
+    RollDiceRequest:
+      type: object
+      required: [command]
+      properties:
+        command: { type: string, example: "2d6+1" }
+        system: { type: string, nullable: true, description: "BCDice システム識別子" }
+        character_id: { type: string, nullable: true }
+        secret: { type: boolean, default: false }
+        recipients:
+          type: array
+          items: { type: string }
+          description: secret=true の場合の宛先
+
+    DiceResult:
+      type: object
+      properties:
+        dice_id: { type: string }
+        message_id: { type: string, nullable: true }
+        command: { type: string }
+        system: { type: string, nullable: true }
+        character_id: { type: string, nullable: true }
+        rands:
+          type: array
+          items: { type: integer }
+          description: 出目配列
+        total: { type: integer, nullable: true }
+        success:
+          type: string
+          nullable: true
+          enum: [success, failure, critical, fumble, null]
+        secret: { type: boolean }
+        recipients:
+          type: array
+          items: { type: string }
+        occurred_at: { type: string, format: date-time }
+        raw_text: { type: string, description: "整形文字列 (fallback)" }
+
+    RollRequestCreate:
+      type: object
+      required: [target_character_id, spec]
+      properties:
+        target_character_id: { type: string }
+        spec:
+          type: object
+          properties:
+            command_template: { type: string, example: "1d20+{DEX}" }
+            target_value: { type: integer, nullable: true }
+            description: { type: string }
+
+    RollRequest:
+      type: object
+      properties:
+        request_id: { type: string }
+        target_character_id: { type: string }
+        spec:
+          type: object
+          additionalProperties: true
+        status: { type: string, enum: [pending, answered, canceled] }
+
+    CounterChangeRequest:
+      type: object
+      required: [counter_name]
+      properties:
+        counter_name: { type: string }
+        delta: { type: number, nullable: true, description: "set と排他" }
+        value: { type: number, nullable: true, description: "delta と排他" }
+        reason: { type: string, description: "必須推奨" }
+
+    CounterChangeResponse:
+      type: object
+      properties:
+        character_id: { type: string }
+        counter_name: { type: string }
+        value_before_numeric: { type: number, nullable: true }
+        value_before_raw: { type: string }
+        value_after_numeric: { type: number, nullable: true }
+        value_after_raw: { type: string }
+        seq: { type: integer }
+
+    # PlaceTokenRequest / ConfirmTokenRequest / MoveTokenRequest:
+    # 2026-12-29 廃止 (仮置き/確定モデル不採用)。
+    # 代替は下記 TokenCreate / TokenMove / TokenUpdate (Phase 3.1 再設計版)。
+
+    TokenCreate:
+      type: object
+      required: [x, y]
+      properties:
+        token_id:     { type: string, pattern: '^[a-zA-Z0-9_-]+$', description: "省略時サーバ生成 (tok_xxxx)" }
+        x:            { type: integer, description: "ピクセル (必須)" }
+        y:            { type: integer, description: "ピクセル (必須)" }
+        display_name: { type: string, maxLength: 100 }
+        image_url:    { type: string, maxLength: 500 }
+        width_px:     { type: integer, minimum: 1, maximum: 512, default: 50 }
+        height_px:    { type: integer, minimum: 1, maximum: 512, default: 50 }
+        rotation_deg: { type: integer, minimum: 0, maximum: 359, default: 0 }
+        secret:       { type: boolean, default: false, description: "true なら OtB プレフィックス、gm_store スコープ必要" }
+
+    TokenMove:
+      type: object
+      required: [x, y]
+      properties:
+        x: { type: integer }
+        y: { type: integer }
+
+    TokenUpdate:
+      type: object
+      description: 全フィールド省略可、指定したフィールドのみ部分更新
+      properties:
+        x:            { type: integer }
+        y:            { type: integer }
+        width_px:     { type: integer, minimum: 1, maximum: 512 }
+        height_px:    { type: integer, minimum: 1, maximum: 512 }
+        rotation_deg: { type: integer, minimum: 0, maximum: 359 }
+        display_name: { type: string, maxLength: 100 }
+        image_url:    { type: string, maxLength: 500 }
+        z_index:      { type: integer }
+
+    # SceneChangeRequest: 2026-12-29 見送り (/scene エンドポイント自体を実装しない)
+    # 既存シナリオセットは個人 localStorage のまま、AI GM は POST /messages でシーン cmd 発言して代替
+
+    Handout:
+      type: object
+      description: Phase 3.6 ハンドアウト 1 レコード
+      properties:
+        handout_id: { type: string, pattern: '^ho_[a-f0-9]+$' }
+        title: { type: string, maxLength: 200 }
+        body: { type: string, maxLength: 10000, description: "宛先以外には空文字で返る" }
+        recipients:
+          type: array
+          items: { type: string, description: participant_id }
+          description: "空配列 = 全員宛"
+        visibility:
+          type: string
+          enum: [hidden, title_only, revealed]
+          description: "hidden=宛先のみ可視, title_only=全員にタイトル, revealed=宛先に本文公開"
+        status: { type: string, enum: [draft, published] }
+        edit_permission:
+          type: string
+          enum: [creator_only, creator_and_recipients, everyone]
+          description: "編集/削除/公開を許可する範囲。creator_only=製作者のみ、creator_and_recipients=製作者+宛先、everyone=全員"
+        pc_label: { type: string, nullable: true, maxLength: 20, description: "自由ラベル (例: PC1, 探索者A, 刑事マコト)" }
+        can_edit: { type: boolean, description: "この actor がこの HO を編集/削除/公開できるか (UI ボタン表示判定用)" }
+        attachments:
+          type: array
+          items: { type: object }
+          description: "将来の添付ファイル (本 Phase では常に [])"
+        tags:
+          type: array
+          items: { type: string, maxLength: 30 }
+          maxItems: 10
+        scene_id: { type: string, nullable: true }
+        order: { type: integer }
+        created_by: { type: string, description: "user:<pid> or ai_gm:<token_id>" }
+        last_edited_by: { type: string, nullable: true }
+        revealed_by: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        revealed_at: { type: string, format: date-time, nullable: true }
+        is_for_me: { type: boolean, description: "自分が宛先か (または全員宛)" }
+        is_creator: { type: boolean, description: "自分が作成者か" }
+        read_at: { type: string, format: date-time, nullable: true, description: "自分の既読時刻 (AI GM 視点では null)" }
+        body_visible: { type: boolean, description: "body が実データで返っているか空文字か" }
+        read_receipts:
+          type: object
+          description: "AI GM 視点のみ返る、全員の既読時刻辞書 { pid: ISO8601 }"
+          additionalProperties: { type: string, format: date-time }
+
+    HandoutCreate:
+      type: object
+      required: [title, body]
+      properties:
+        title: { type: string, maxLength: 200 }
+        body: { type: string, maxLength: 10000 }
+        recipients:
+          type: array
+          items: { type: string }
+          description: "participant_id 配列。空配列 = 全員宛"
+          default: []
+        visibility:
+          type: string
+          enum: [hidden, title_only, revealed]
+          default: revealed
+        status: { type: string, enum: [draft, published], default: published }
+        edit_permission:
+          type: string
+          enum: [creator_only, creator_and_recipients, everyone]
+          default: creator_only
+        pc_label: { type: string, nullable: true, maxLength: 20 }
+        tags: { type: array, items: { type: string } }
+        scene_id: { type: string, nullable: true }
+        order: { type: integer, default: 0 }
+
+    HandoutUpdate:
+      type: object
+      description: 全フィールド省略可、指定したフィールドのみ部分更新
+      properties:
+        title: { type: string }
+        body: { type: string }
+        recipients: { type: array, items: { type: string } }
+        visibility: { type: string, enum: [hidden, title_only, revealed] }
+        status: { type: string, enum: [draft, published] }
+        edit_permission: { type: string, enum: [creator_only, creator_and_recipients, everyone] }
+        pc_label: { type: string, nullable: true }
+        tags: { type: array, items: { type: string } }
+        scene_id: { type: string, nullable: true }
+        order: { type: integer }
+
+    HandoutReveal:
+      type: object
+      properties:
+        revealed: { type: boolean, default: true, description: "false で hidden に戻す" }
+        recipients:
+          type: array
+          items: { type: string }
+          description: "指定時は既存 recipients に累積追加"
+
+    InitiativeSet:
+      type: object
+      properties:
+        order:
+          type: array
+          items: { type: string, description: character_id }
+        current: { type: string, nullable: true }
+        round: { type: integer }
+
+    GmStoreEntry:
+      type: object
+      properties:
+        key: { type: string }
+        value_json: { type: object, additionalProperties: true }
+        tags:
+          type: array
+          items: { type: string }
+        version: { type: integer }
+        updated_at: { type: string, format: date-time }
+
+    GmStorePut:
+      type: object
+      required: [value_json]
+      properties:
+        value_json: { type: object, additionalProperties: true }
+        tags:
+          type: array
+          items: { type: string }
+        expected_version: { type: integer, nullable: true, description: "楽観ロック (省略可)" }
+
+    GmStoreBatchRequest:
+      type: object
+      properties:
+        get_prefix: { type: string, nullable: true, description: "一括取得用プレフィックス" }
+        put_entries:
+          type: array
+          nullable: true
+          items:
+            type: object
+            properties:
+              key: { type: string }
+              value_json: { type: object, additionalProperties: true }
+              tags: { type: array, items: { type: string } }
+
+    GmStoreBatchResponse:
+      type: object
+      properties:
+        got:
+          type: array
+          items: { $ref: '#/components/schemas/GmStoreEntry' }
+        put_count: { type: integer }
+
+    GmStatus:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [idle, thinking, paused, error]
+        message: { type: string, nullable: true }
+        updated_at: { type: string, format: date-time }
+
+    GmStatusUpdate:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [idle, thinking, paused, error]
+        message: { type: string, nullable: true }
+
+    TokenIssueRequest:
+      type: object
+      properties:
+        scopes:
+          type: array
+          items: { type: string, enum: [read, write, gm_store] }
+        ttl_hours: { type: integer, default: 12, maximum: 48 }
+        label: { type: string, nullable: true, description: "識別用メモ" }
+
+    TokenIssueResponse:
+      type: object
+      properties:
+        token_id: { type: string }
+        token: { type: string, description: "平文、発行時のみ返却" }
+        scopes:
+          type: array
+          items: { type: string }
+        expires_at: { type: string, format: date-time }
+
+    TokenSummary:
+      type: object
+      properties:
+        token_id: { type: string }
+        scopes:
+          type: array
+          items: { type: string }
+        expires_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+        revoked_at: { type: string, nullable: true, format: date-time }
+        last_used_at: { type: string, nullable: true, format: date-time }
+        label: { type: string, nullable: true }
+
+    AuditLogEntry:
+      type: object
+      properties:
+        id: { type: integer }
+        room_id: { type: string, nullable: true }
+        token_id: { type: string, nullable: true }
+        occurred_at: { type: string, format: date-time }
+        action: { type: string }
+        detail:
+          type: object
+          additionalProperties: true
