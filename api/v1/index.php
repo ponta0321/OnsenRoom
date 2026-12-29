@@ -108,6 +108,7 @@ try {
             case 'music':         ai_gm_handle_get_resources_music(); break;
             case 'chessmen':      ai_gm_handle_get_resources_chessmen(); break;
             case 'cardsets':      ai_gm_handle_get_resources_cardsets(); break;
+            case 'rooms':         ai_gm_handle_get_resources_rooms(); break;
         }
     }
 

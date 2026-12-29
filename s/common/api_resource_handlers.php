@@ -16,6 +16,7 @@ if (!defined('AI_GM_RUNTIME_ENABLED') || !AI_GM_RUNTIME_ENABLED) {
 }
 
 const AI_GM_RESOURCE_CACHE_TTL = 86400;  // 24h
+const AI_GM_RESOURCE_ROOMS_CACHE_TTL = 60; // ルーム一覧は 60 秒
 
 // -----------------------------------------------------------------------------
 // 共通: Bearer read 認証 + ルーム非依存
@@ -29,6 +30,11 @@ function ai_gm_require_resource_auth() {
 
 function ai_gm_resource_response($status, array $body) {
     header('Cache-Control: public, max-age=' . AI_GM_RESOURCE_CACHE_TTL);
+    ai_gm_json_response($status, $body);
+}
+
+function ai_gm_resource_response_rooms($status, array $body) {
+    header('Cache-Control: public, max-age=' . AI_GM_RESOURCE_ROOMS_CACHE_TTL);
     ai_gm_json_response($status, $body);
 }
 
@@ -247,4 +253,67 @@ function ai_gm_handle_get_resources_chessmen() {
         ];
     }
     ai_gm_resource_response(200, $cache);
+}
+
+// -----------------------------------------------------------------------------
+// GET /resources/rooms
+//
+// 本ルームサーバ上にある全ルームの一覧を返す (ロビー向けと同等の情報、Bearer read)。
+// 秘匿: password 平文と creater_ip は常に除外。password_flag のみ返す。
+// キャッシュ: 60 秒 (ルームは短周期で更新されるため)。
+// -----------------------------------------------------------------------------
+
+function ai_gm_handle_get_resources_rooms() {
+    ai_gm_require_resource_auth();
+
+    // classRoomList は class.php、checkPlayerCapacity/checkLoadAvg は function.php
+    require_once DIR_ROOT . 's/common/basicfunction.php';
+    require_once DIR_ROOT . 's/common/class.php';
+    require_once DIR_ROOT . 's/common/function.php';
+
+    $room_list = new classRoomList;
+    if (!$room_list->load()) {
+        // ルームリスト無し (0 件) は正常系として空配列を返す
+        ai_gm_resource_response_rooms(200, [
+            'server'           => defined('THIS_DOMAIN') ? THIS_DOMAIN : '',
+            'stime'            => time(),
+            'load_avg'         => null,
+            'num_of_player'    => 0,
+            'player_capacity'  => defined('PLAYER_CAPACITY') ? PLAYER_CAPACITY : null,
+            'total'            => 0,
+            'rooms'            => [],
+        ]);
+    }
+
+    $num_of_player = 0;
+    checkPlayerCapacity($num_of_player);
+
+    $rooms = [];
+    foreach ($room_list->room as $r) {
+        $rooms[] = [
+            'id'              => $r['id']              ?? '',
+            'server'          => $r['server']          ?? '',
+            'name'            => $r['name']            ?? '',
+            'creater'         => $r['creater']         ?? '',
+            'password_flag'   => (int)($r['password_flag'] ?? 0),
+            'tour_flag'       => (int)($r['tour_flag']     ?? 0),
+            'parties'         => (int)($r['parties']       ?? 0),
+            'visitors'        => (int)($r['visitors']      ?? 0),
+            'dicebot'         => $r['dicebot']         ?? '',
+            'created_time'    => (int)($r['created_time']    ?? 0),
+            'update_time'     => (int)($r['update_time']     ?? 0),
+            'expiration_time' => (int)($r['expiration_time'] ?? 0),
+            'ssl_flag'        => (int)($r['ssl_flag']        ?? 0),
+        ];
+    }
+
+    ai_gm_resource_response_rooms(200, [
+        'server'           => defined('THIS_DOMAIN') ? THIS_DOMAIN : '',
+        'stime'            => $room_list->stime,
+        'load_avg'         => function_exists('checkLoadAvg') ? checkLoadAvg(defined('CPU_CORE') ? CPU_CORE : 1) : null,
+        'num_of_player'    => $num_of_player,
+        'player_capacity'  => defined('PLAYER_CAPACITY') ? PLAYER_CAPACITY : null,
+        'total'            => count($rooms),
+        'rooms'            => $rooms,
+    ]);
 }
