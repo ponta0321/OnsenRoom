@@ -17,6 +17,15 @@
     <p style="margin-top:5px;"><input id="game_bn_display" type="checkbox" style="vertical-align:middle;" value="1" onClick="displayBoardNumber();setCookieSettingData();" <?=($bn_notdisplay!=0?'checked="checked"':'');?> />&nbsp;表示しない</p>
 </div>
 <div class="room_setting_box_wb">
+    <p>3Dダイス演出</p>
+    <p style="margin-top:5px;"><input id="dice3d_enabled" type="checkbox" style="vertical-align:middle;" onChange="setDice3DEnabled();" />&nbsp;無効にする</p>
+    <p style="margin-top:5px;">ダイスが消えるまでの時間 (秒、1〜20)</p>
+    <p style="margin-top:5px;">1&nbsp;<input id="dice3d_hold" type="range" min="1" max="20" step="1" value="5" style="width:120px;vertical-align:middle;" onInput="updateDice3DHoldLabel();" onChange="setDice3DHold();" />&nbsp;20&nbsp;<span id="dice3d_hold_value" style="font-family:monospace;">5</span>秒</p>
+    <p style="margin-top:5px;">ダイスの透過度</p>
+    <p style="margin-top:5px;">透明&nbsp;<input id="dice3d_opacity" type="range" min="0" max="100" step="1" value="100" style="width:120px;vertical-align:middle;" onInput="updateDice3DOpacityLabel();" onChange="setDice3DOpacity();" />&nbsp;不透明&nbsp;<span id="dice3d_opacity_value" style="font-family:monospace;">100</span>%</p>
+    <p style="margin-top:5px;"><input type="button" value="初期値" onClick="resetDice3DSettings();" style="padding:3px 8px;" /></p>
+</div>
+<div class="room_setting_box_wb">
     <p>チャットの文字サイズ</p>
     <p><select id="game_cs_setting_select" onChange="setCSfontSize();setCookieSettingData();" style="padding:2px 4px;min-width:160px;font-size:10px;">
         <option value="10px" <?=($chat_font_size=='10px'?'selected="selected"':'');?>>小さい</option>
@@ -132,5 +141,59 @@
         displayBoardNumber();
         setCSfontSize();
         setWindowBgColor(); // ウィンドウ背景色・透過度の初期適用
+        initDice3DSettingsUI(); // 3D ダイス設定の初期反映
     });
+    // ------------------------------------------------- 3D ダイス設定
+    function initDice3DSettingsUI(){
+        if(!window.Dice3D) return;
+        var s=window.Dice3D.getSettings();
+        var el_en=document.getElementById('dice3d_enabled');
+        var el_hold=document.getElementById('dice3d_hold');
+        var el_hold_v=document.getElementById('dice3d_hold_value');
+        var el_op=document.getElementById('dice3d_opacity');
+        var el_op_v=document.getElementById('dice3d_opacity_value');
+        if(el_en){ el_en.checked = !s.boardEnabled; }
+        if(el_hold){ el_hold.value = s.holdSeconds; }
+        if(el_hold_v){ el_hold_v.textContent = s.holdSeconds; }
+        if(el_op){ el_op.value = Math.round(s.opacity*100); }
+        if(el_op_v){ el_op_v.textContent = Math.round(s.opacity*100); }
+    }
+    function setDice3DEnabled(){
+        if(!window.Dice3D) return;
+        var disabled = document.getElementById('dice3d_enabled').checked;
+        window.Dice3D.setSettings({ boardEnabled: !disabled });
+    }
+    function updateDice3DHoldLabel(){
+        document.getElementById('dice3d_hold_value').textContent = document.getElementById('dice3d_hold').value;
+    }
+    function setDice3DHold(){
+        if(!window.Dice3D) return;
+        var v = parseInt(document.getElementById('dice3d_hold').value, 10);
+        if(isNaN(v) || v < 1) v = 1;
+        window.Dice3D.setSettings({ holdSeconds: v });
+        document.getElementById('dice3d_hold_value').textContent = v;
+    }
+    function updateDice3DOpacityLabel(){
+        document.getElementById('dice3d_opacity_value').textContent = document.getElementById('dice3d_opacity').value;
+    }
+    function setDice3DOpacity(){
+        if(!window.Dice3D) return;
+        var pct = parseInt(document.getElementById('dice3d_opacity').value, 10);
+        if(isNaN(pct)) pct = 100;
+        window.Dice3D.setSettings({ opacity: Math.max(0, Math.min(100, pct)) / 100 });
+        document.getElementById('dice3d_opacity_value').textContent = pct;
+    }
+    function resetDice3DSettings(){
+        if(!window.Dice3D) return;
+        window.Dice3D.setSettings({
+            boardEnabled: true,
+            windowEnabled: true,
+            holdSeconds: 5,
+            opacity: 1.0,
+            maxDiceOnSp: 5,
+        });
+        initDice3DSettingsUI();
+    }
+    // Dice3D entry が後ロードの場合に備えて、少し遅延して再初期化
+    setTimeout(function(){ initDice3DSettingsUI(); }, 500);
 </script>

@@ -19,6 +19,7 @@
         <option value="20">20</option>
         <option value="100">100</option>
     </select>
-    <input type="button" id="id_roll_button" value="サイコロを振る" onClick="pushDiceRoll()" <?=$observer_flag!=1?'':'disabled';?> /></p>
+    <input type="button" id="id_roll_button" value="サイコロを振る" onClick="pushDiceRoll()" <?=$observer_flag!=1?'':'disabled';?> />
+    <input type="button" id="id_dice3d_clear_button" value="消" title="ボード上の3Dダイスを消去" onClick="if(window.Dice3D){window.Dice3D.clearDice();}" style="margin-left:4px" /></p>
     <div id="dice_space" class="clearfix"></div>
 </div>

@@ -77,7 +77,7 @@
                     $i++;
                 }
                 $comment.=$str_daice.')';
-                $room_xml->head->dice_roll->dr_count=$say_time+2;
+                $room_xml->head->dice_roll->dr_count=$say_time+1;
                 $room_xml->head->dice_roll->dr_surface=$dice_surface;
                 $room_xml->head->dice->d_surface=$str_surface;
                 $room_xml->head->dice->d_number=$str_daice;

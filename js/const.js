@@ -263,9 +263,74 @@ function CB(HttpObj){
             }
         }
         textDiceHtml += '</div>';
-        if(document.getElementById('dice_space').innerHTML!=textDiceHtml){
+        // 3D ダイス側で既にこのロールを停止表示済みなら、2D ドラム回転再開を抑制
+        // 停止済みロールキーは Map (key→timestamp) で管理、30 秒 TTL で自動掃除
+        var _rollKeyForSpace = 'roll_'+memberDiceRoll[0].textContent;
+        var _diceForcedStopped = (window.__dice3dForcedStopped
+            && window.__dice3dForcedStopped.has(_rollKeyForSpace));
+        if(!_diceForcedStopped
+           && document.getElementById('dice_space').innerHTML!=textDiceHtml){
             document.getElementById('dice_space').innerHTML = textDiceHtml;
         }
+        // --- 3D ダイス演出フック (opt-in, window.Dice3D が読み込まれている時のみ) ---
+        // ロール予定時刻 (dr_count) をキーに冪等性を担保、まだ停止時刻前 (回転中) の時だけ発火
+        // overlay は body 直下 position:fixed なので boardsurface の存在は不要
+        try{
+            var _dice3dReady = (typeof window.Dice3D !== 'undefined');
+            var _beforeStop = (now <= (parseInt(memberDiceRoll[0].textContent)*1000));
+            if(window.__dice3dDebug){
+                console.debug('[dice3d] hook check', { ready:_dice3dReady, beforeStop:_beforeStop, now:now, stopAt:parseInt(memberDiceRoll[0].textContent)*1000 });
+            }
+            if(_dice3dReady && typeof window.Dice3D.playRoll==='function' && _beforeStop){
+                var _d3Spec = [];
+                for(var _j=0;_j<arrayDiceSurface.length;_j++){
+                    var _surface = Number(arrayDiceSurface[_j]);
+                    if(!window.Dice3D.isSupportedSurface(_surface)) continue;
+                    _d3Spec.push({
+                        die: window.Dice3D.surfaceToDieKey(_surface),
+                        value: Number(arrayDiceNumber[_j])
+                    });
+                }
+                if(_d3Spec.length>0){
+                    var _rollKey = 'roll_'+memberDiceRoll[0].textContent;
+                    // 3D 停止時に 2D ダイスウィンドウ側も停止表示にする同期のため、
+                    // 現在のロール情報を window.__dice3dLastRoll に保存
+                    window.__dice3dLastRoll = {
+                        key: _rollKey,
+                        surfaces: arrayDiceSurface.slice(),
+                        numbers: arrayDiceNumber.slice(),
+                        result: intDiceResult,
+                    };
+                    // 初期化は冪等 (init 済みなら Promise 即 resolve)
+                    Promise.resolve(window.Dice3D.init(null))
+                        .then(function(){
+                            // 初回のみ settled コールバック登録
+                            if(!window.__dice3dSettledHookInstalled && typeof window.Dice3D.onRollSettled==='function'){
+                                window.__dice3dSettledHookInstalled = true;
+                                // 強制停止ロール ID の管理 (Map: key → added timestamp ms, TTL 30 秒で自動掃除)
+                                window.__dice3dForcedStopped = new Map();
+                                window.Dice3D.onRollSettled(function(settledKey){
+                                    // 直近ロールの情報で dice_space を停止状態 HTML に差し替え
+                                    if(!window.__dice3dLastRoll || window.__dice3dLastRoll.key !== settledKey) return;
+                                    var r = window.__dice3dLastRoll;
+                                    var html = buildStoppedDiceSpaceHtml(r.surfaces, r.numbers, r.result);
+                                    var ds = document.getElementById('dice_space');
+                                    if(ds){ ds.innerHTML = html; }
+                                    // 以降のポーリング更新で再度ドラム回転にならないよう強制停止キー群に登録
+                                    window.__dice3dForcedStopped.set(settledKey, Date.now());
+                                    // TTL 掃除: 30 秒以上経過したキーを削除 (メモリリーク防止)
+                                    var _cutoff = Date.now() - 30000;
+                                    window.__dice3dForcedStopped.forEach(function(ts, k){
+                                        if(ts < _cutoff) window.__dice3dForcedStopped.delete(k);
+                                    });
+                                });
+                            }
+                            window.Dice3D.playRoll(_d3Spec, intDiceResult, { key: _rollKey });
+                        })
+                        .catch(function(){/* init 失敗時は従来表示のみ */});
+                }
+            }
+        }catch(_e){ /* 3D 演出で既存ダイス処理を壊さない */ }
     }
     
     // キャラクター情報
@@ -1890,6 +1955,34 @@ function putChessmanReset(num){
     }else{
         /* 何もしない */
     }
+}
+// 停止状態 (結果画像) の dice_space HTML を組み立てる。
+// 3D ダイス停止時に 2D ダイスウィンドウを即座に結果表示へ切り替えるのに使う。
+// processResHTTPData() 内の生成ロジック (リール + ダイス画像) をそのまま関数化した版。
+function buildStoppedDiceSpaceHtml(arrayDiceSurface, arrayDiceNumber, intDiceResult){
+    var max_no=0;
+    for(var j=0;j<arrayDiceSurface.length;j++){
+        max_no=max_no+Number(arrayDiceSurface[j]);
+    }
+    if(max_no<intDiceResult){ max_no = intDiceResult; }
+    var reel_no = String(max_no).length;
+    var html = '<div id="reel_image_box">';
+    var dice_sum_total = intDiceResult;
+    for(var k=(reel_no-1);k>=0;k--){
+        var display_no = Math.floor(dice_sum_total/Math.pow(10,k));
+        html += '<img src="'+CONST_URL_ROOT+'images/dicex_' + display_no + '.png" width="44" height="50">';
+        dice_sum_total = dice_sum_total - display_no*Math.pow(10,k);
+    }
+    html += '</div>';
+    html += '<div id="dice_image_box">';
+    for(var m=0;m<arrayDiceNumber.length;m++){
+        var s = arrayDiceSurface[m];
+        if(s==2||s==4||s==6||s==8||s==10||s==12||s==20){
+            html += '<div class="stopped_dice"><img src="'+CONST_URL_ROOT+'images/dice'+s+'_' + arrayDiceNumber[m] + '.png" width="50" height="50"></div>';
+        }
+    }
+    html += '</div>';
+    return html;
 }
 function pushDiceRoll(){
     document.getElementById('id_roll_button').disabled=true;
