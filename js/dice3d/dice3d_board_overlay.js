@@ -101,12 +101,14 @@ export function onRollSettled(cb) {
 export async function initBoardOverlay(parentEl, options = {}) {
   if (renderer) return; // 二重初期化防止
 
-  // container を body 直下に配置、viewport 全体、操作素通り、最前面
+  // container を body 直下に配置、viewport 全体、操作素通り。
+  // z-index: ボード (1〜3) より上、UI 要素 (trashbox z=99, ダイスウィンドウ, 設定等) より下にする。
+  // 50 ならボード上に見えるが UI (trashbox 等) は 3D オーバーレイより前面で正常表示される。
   containerEl = document.createElement('div');
   containerEl.id = 'dice3d_overlay';
   containerEl.style.cssText = `
     position: fixed; left: 0; top: 0; width: 100vw; height: 100vh;
-    pointer-events: none; z-index: 9000;
+    pointer-events: none; z-index: 50;
     overflow: visible;
   `;
 
