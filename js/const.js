@@ -249,8 +249,11 @@ function CB(HttpObj){
             for(j=0;j<arrayDiceNumber.length;j++){
                 if((arrayDiceSurface[j]==2)||(arrayDiceSurface[j]==4)||(arrayDiceSurface[j]==6)||(arrayDiceSurface[j]==8)||
                    (arrayDiceSurface[j]==10)||(arrayDiceSurface[j]==12)||(arrayDiceSurface[j]==20)){
+                    // 停止ダイス画像にドラッグ可能属性を付与 (ボードにドロップするとコマとして配置)
+                    // id は "diceNtB_<surface>_<number>" 形式、placeChessboard で解釈される
+                    var _diceDragId = 'diceNtB_'+arrayDiceSurface[j]+'_'+arrayDiceNumber[j];
                     textDiceHtml +=
-                        '<div class="stopped_dice"><img src="'+CONST_URL_ROOT+'images/dice'+arrayDiceSurface[j]+'_' + arrayDiceNumber[j] + '.png" width="50" height="50"></div>';
+                        '<div class="stopped_dice"><img id="'+_diceDragId+'" draggable="true" src="'+CONST_URL_ROOT+'images/dice'+arrayDiceSurface[j]+'_' + arrayDiceNumber[j] + '.png" width="50" height="50" alt="dice" title="ボードにドロップしてコマとして配置"></div>';
                 }
             }
         }else{
@@ -1728,6 +1731,8 @@ function updateMapChipImg(resHTTP){
 }
 // コマ移動
 function placeChessboard($event){
+    // ダイスウィンドウからのドラッグ時、サイズを 32x32 に正規化するため dice フラグ
+    var _isDice=false;
     if(mouse.id==null){
         return false;
     }else if(mouse.id.indexOf('chessmanNtB')!=-1){
@@ -1739,14 +1744,26 @@ function placeChessboard($event){
     }else if(mouse.id.indexOf('chesscharNtB')!=-1){
         var date=new Date();
         var setobj_id=mouse.id.replace(/chesscharNtB([0-9a-zA-Z]+$)/,'chesscharOtB$1')+'_'+date.getTime();
+    }else if(mouse.id.indexOf('diceNtB_')===0){
+        // ダイス画像ドロップ: id は "diceNtB_<surface>_<number>"、固有 ID へ変換
+        var date=new Date();
+        var setobj_id=mouse.id.replace(/^diceNtB_/,'diceOtB_')+'_'+date.getTime();
+        _isDice=true;
     }else if(mouse.id.indexOf('chessmanOtB')!=-1){
         var setobj_id=mouse.id;
     }else if(mouse.id.indexOf('rangeOtB')!=-1){
         var setobj_id=mouse.id;
     }else if(mouse.id.indexOf('chesscharOtB')!=-1){
         var setobj_id=mouse.id;
+    }else if(mouse.id.indexOf('diceOtB_')!=-1){
+        var setobj_id=mouse.id;
     }else{
         return false;
+    }
+    // ダイス画像ドロップ時はサイズ 32x32 に正規化 (元画像は 50x50 でコマ標準より大きい)
+    if(_isDice){
+        mouse.rx=32;
+        mouse.ry=32;
     }
     var intSetImageX=roundUpDecimal((mouse.ox-mouse.rx/2),16);
     var intSetImageY=roundUpDecimal((mouse.oy-mouse.ry/2),16);
@@ -1788,7 +1805,8 @@ function dropChessman($event){
     }
     if((mouse.id.indexOf('chessmanOtB')!=-1)||
        (mouse.id.indexOf('rangeOtB')!=-1)||
-       (mouse.id.indexOf('chesscharOtB')!=-1)){
+       (mouse.id.indexOf('chesscharOtB')!=-1)||
+       (mouse.id.indexOf('diceOtB_')!=-1)){
         if(document.getElementById(mouse.id+'_box')){
             var deleteElement=document.getElementById(mouse.id+'_box');
             deleteElement.parentNode.removeChild(deleteElement);
@@ -1996,7 +2014,8 @@ function buildStoppedDiceSpaceHtml(arrayDiceSurface, arrayDiceNumber, intDiceRes
     for(var m=0;m<arrayDiceNumber.length;m++){
         var s = arrayDiceSurface[m];
         if(s==2||s==4||s==6||s==8||s==10||s==12||s==20){
-            html += '<div class="stopped_dice"><img src="'+CONST_URL_ROOT+'images/dice'+s+'_' + arrayDiceNumber[m] + '.png" width="50" height="50"></div>';
+            var _diceDragId = 'diceNtB_'+s+'_'+arrayDiceNumber[m];
+            html += '<div class="stopped_dice"><img id="'+_diceDragId+'" draggable="true" src="'+CONST_URL_ROOT+'images/dice'+s+'_' + arrayDiceNumber[m] + '.png" width="50" height="50" alt="dice" title="ボードにドロップしてコマとして配置"></div>';
         }
     }
     html += '</div>';

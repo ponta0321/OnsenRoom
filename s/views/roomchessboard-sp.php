@@ -275,8 +275,9 @@ after load process
         var eventinit=e.target;
         if((eventinit.id.indexOf('chessmanOtB')!=-1)||
            (eventinit.id.indexOf('rangeOtB')!=-1)||
-           (eventinit.id.indexOf('chesscharOtB')!=-1)){
-    
+           (eventinit.id.indexOf('chesscharOtB')!=-1)||
+           (eventinit.id.indexOf('diceOtB_')===0)){
+
             long_touch_timer=setTimeout(function(){openRightMenu(e);},500);
         }
     });
@@ -290,8 +291,10 @@ after load process
                    (eventinit.id.indexOf('rangeNtB')===0)||
                    (eventinit.id.indexOf('rangeOtB')===0)||
                    (eventinit.id.indexOf('chesscharNtB')===0)||
-                   (eventinit.id.indexOf('chesscharOtB')===0)){
-                   
+                   (eventinit.id.indexOf('chesscharOtB')===0)||
+                   (eventinit.id.indexOf('diceNtB_')===0)||
+                   (eventinit.id.indexOf('diceOtB_')===0)){
+
                     mouse.id=eventinit.id;
                     if(mouse.id.indexOf('chesscharNtB')!=-1){
                         mouse.rx=32;
