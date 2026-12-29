@@ -13,7 +13,7 @@
             }
             $html.='<img id="'.$value[1].'" src="'.$value[0].'" class="chessman" draggable="true" width="'.$value[3].'" height="'.$value[4].'" style="top:'.$value[6].'px;left:'.$value[5].'px;" border="0" '.(empty($value[7])?'':'alt="'.$value[7].'"').' /></div>';
             if(!empty($value[8])){
-                $html.=$value[8].'</div>';
+                $html.=mb_substr($value[8],0,4).'</div>';
                 $chessman_box_width=$chessman_box_width+64;
             }else{
                 $chessman_box_width=$chessman_box_width+52;
