@@ -16,7 +16,13 @@ info:
     設計の出発点は AI GM 用でしたが、API 自体に AI 専用の制約はありません。
     内部定数名に `AI_GM_` プレフィックスが残っている箇所がありますが、機能上の制限ではありません。
 
-    認証方式: `Authorization: Bearer <token>`。スコープは read / write / gm_store の 3 種。
+    認証方式: `Authorization: Bearer <token>`。
+    スコープは read / write / pl_proxy / gm_store / app の 5 種 (app は予約)。
+
+    **注意**: 本 YAML は OAS 3.0.3 の抜粋版 (主要 37 パス)。
+    全 84 エンドポイントの完全仕様 (全フィールド型・エラー・副作用・curl 例) は
+    README.md と docs/api/endpoints-phase1〜4.md を参照してください。
+    OpenAPI 定義はツール (Swagger UI / Postman / 自動生成クライアント 等) 向けの機械可読補助。
 servers:
   - url: https://{host}/api/v1
     variables:
@@ -854,6 +860,19 @@ paths:
       responses:
         '200':
           description: "{items: [{url, label}, ...], total}"
+
+  /resources/rooms:
+    get:
+      tags: [resources]
+      summary: 本ルームサーバの全ルーム一覧 (v1.6.0 新規)
+      description: |
+        ロビー/ラウンジ用途でサーバ上の全ルーム概要を返す。
+        password 平文と creater_ip は常に除外 (password_flag のみ露出)。
+        キャッシュ: Cache-Control: public, max-age=60 (他の /resources/* より短い)
+      security: [{ BearerAuth: [read] }]
+      responses:
+        '200':
+          description: "{server, stime, load_avg, num_of_player, player_capacity, total, rooms: [{id, server, name, creater, password_flag, tour_flag, parties, visitors, dicebot, created_time, update_time, expiration_time, ssl_flag}, ...]}"
 
   # ============================== ホスト専用（Cookie 認証） ==============================
 
