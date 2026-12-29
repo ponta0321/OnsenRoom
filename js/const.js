@@ -746,7 +746,10 @@ function CB(HttpObj){
                 }
             }
             if(chessman_array.toString()!=d_chessman_array.toString()){
-                drawAllChessman(d_chessman_array);
+                // ポーリング経由 = 他ユーザーまたは自身の過去操作がサーバから返ってきた
+                // noneUpdateBoardTime > 0 のときは自身の操作直後を抑制中なので animate=false、
+                // それ以外は他ユーザー操作とみなして animate=true でイージング
+                drawAllChessman(d_chessman_array, noneUpdateBoardTime<=0);
                 chessman_array=d_chessman_array;
             }
         }
@@ -1012,34 +1015,32 @@ function displayChatText(ctyp){
     }
 }
 // コマの描画／削除
-function drawAllChessman(d_chessman_array){
-    var str_result='';
+// animate=true の場合、他ユーザー操作による更新として位置・サイズ変化を ease-in-out で遷移。
+// 自身の操作 (ドラッグドロップ等) で呼ばれる場合は animate=false で即反映。
+function drawAllChessman(d_chessman_array, animate){
+    if(typeof animate === 'undefined') animate = false;
     var cm_id_list=[];
-    // コマ削除
+    // 新しい chessman_array に存在する ID セットを作成 (削除対象判定用)
+    var newIdSet={};
+    for(var i=0;i<d_chessman_array.length;i++){
+        newIdSet[d_chessman_array[i][0]+'_box']=true;
+    }
+    // 既存 DOM のうち、新配列に存在しないコマ (= 削除されたコマ) のみ DOM 削除
     var cb_elm=document.getElementById('chessboard');
     var cm_elm_list=cb_elm.getElementsByTagName('div');
     var del_elm_list=[];
-    for(var i=0;i<cm_elm_list.length;i++) { 
-        cm_elm_id=cm_elm_list[i].getAttribute('id');
-        var del_flag=true;
-        for(var j=0;j<cm_id_list.length;j++){
-            if(cm_elm_id==(cm_id_list[j]+'_box')){
-                del_flag=false;
-                break;
-            }
-        }
-        if(del_flag==true){
+    for(var i=0;i<cm_elm_list.length;i++){
+        var cm_elm_id=cm_elm_list[i].getAttribute('id');
+        if(cm_elm_id && !newIdSet[cm_elm_id]){
             del_elm_list.push(cm_elm_id);
         }
     }
-    if(del_elm_list.length>1){
-        cb_elm.innerHTML='';
-    }else if(del_elm_list.length==1){
-        deleteDom(del_elm_list[0]);
+    for(var i=0;i<del_elm_list.length;i++){
+        deleteDom(del_elm_list[i]);
     }
-    // ベース描画
+    // ベース描画 (既存要素は属性更新、新規要素は新規作成)
     for(var i=0;i<d_chessman_array.length;i++){
-        cm_id_list[i]=drawChessmanOnBoard(d_chessman_array[i]);
+        cm_id_list[i]=drawChessmanOnBoard(d_chessman_array[i], animate);
     }
     // イメージ描画
     for(var i=0;i<d_chessman_array.length;i++){
@@ -1054,7 +1055,8 @@ function deleteDom(del_id){
     }
 }
 // コマのベース描画
-function drawChessmanOnBoard(chessman_record){
+function drawChessmanOnBoard(chessman_record, animate){
+    if(typeof animate === 'undefined') animate = false;
     var cm_vl=['','',0,0,32,32,'','',0,1];
     for(var i=0;i<10;i++){
         if(typeof(chessman_record[i])!="undefined"){
@@ -1063,7 +1065,7 @@ function drawChessmanOnBoard(chessman_record){
     }
     var target_elm=document.getElementById(cm_vl[0]+'_box');
     if(target_elm==null){
-        // box作成
+        // box作成 (新規追加時はイージングなし)
         var new_element=document.createElement('div');
         new_element.setAttribute('id',cm_vl[0]+'_box');
         new_element.setAttribute('style','top:'+(cm_vl[2]-12)+'px;left:'+(cm_vl[3]-3)+'px;');
@@ -1097,9 +1099,25 @@ function drawChessmanOnBoard(chessman_record){
         new_element.setAttribute('style','left:'+(((parseInt(cm_vl[4])+6)/2)-Math.floor(document.getElementById('text_ruler').offsetWidth/2))+'px;');
         document.getElementById(cm_vl[0]+'_box').appendChild(new_element);
     }else{
-        target_elm.setAttribute('style','top:'+(cm_vl[2]-12)+'px;left:'+(cm_vl[3]-3)+'px;');
-        document.getElementById(cm_vl[0]).setAttribute('width',cm_vl[4]);
-        document.getElementById(cm_vl[0]).setAttribute('height',cm_vl[5]);
+        // 既存コマの更新: animate=true で移動 (top/left) と伸縮 (width/height) を ease-in-out 遷移
+        // animate=false (自身の操作) は transition を無効化して即反映
+        var _transStyle = animate
+            ? 'transition:top 300ms ease-in-out, left 300ms ease-in-out;'
+            : 'transition:none;';
+        target_elm.setAttribute('style', _transStyle + 'top:'+(cm_vl[2]-12)+'px;left:'+(cm_vl[3]-3)+'px;');
+        var _img = document.getElementById(cm_vl[0]);
+        if(_img){
+            // width/height 属性はイージングできないため、CSS 側の width/height で遷移させる
+            _img.setAttribute('width',cm_vl[4]);
+            _img.setAttribute('height',cm_vl[5]);
+            if(animate){
+                _img.style.transition = 'width 300ms ease-in-out, height 300ms ease-in-out';
+            }else{
+                _img.style.transition = 'none';
+            }
+            _img.style.width = cm_vl[4] + 'px';
+            _img.style.height = cm_vl[5] + 'px';
+        }
         if(cm_vl[7]!='marking'){
             var cm_title=cm_vl[7]+'('+cm_vl[9]+')';
         }else{
