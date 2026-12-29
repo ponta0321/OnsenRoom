@@ -50,6 +50,7 @@ require_once __DIR__ . '/../../s/common/api_handout_handlers.php';
 require_once __DIR__ . '/../../s/common/api_token_handlers.php';
 require_once __DIR__ . '/../../s/common/api_safety_handlers.php';
 require_once __DIR__ . '/../../s/common/api_board_slot_handlers.php';
+require_once __DIR__ . '/../../s/common/api_resource_handlers.php';
 require_once __DIR__ . '/../../s/common/ai_gm_event_hook.php';
 
 ai_gm_debug('request.enter', ['method' => $_SERVER['REQUEST_METHOD'] ?? '?', 'uri' => $_SERVER['REQUEST_URI'] ?? '?']);
@@ -96,6 +97,18 @@ try {
             ],
             'time' => date('c'),
         ]);
+    }
+
+    // ----- リソース API (サーバ共通リスト、ルーム非依存、Bearer read のみ) -----
+    if ($method === 'GET' && preg_match('#^/resources/([a-z-]+)$#', $path, $m)) {
+        switch ($m[1]) {
+            case 'dicebots':      ai_gm_handle_get_resources_dicebots(); break;
+            case 'trpg-systems':  ai_gm_handle_get_resources_trpg_systems(); break;
+            case 'backgrounds':   ai_gm_handle_get_resources_backgrounds(); break;
+            case 'music':         ai_gm_handle_get_resources_music(); break;
+            case 'chessmen':      ai_gm_handle_get_resources_chessmen(); break;
+            case 'cardsets':      ai_gm_handle_get_resources_cardsets(); break;
+        }
     }
 
     // ----- ホスト専用 (Cookie 認証) -----
