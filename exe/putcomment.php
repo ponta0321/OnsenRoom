@@ -314,30 +314,27 @@ if($exfilelock->flock($room_dir)){
 	$comment_id=creatChatMsgId($principal,$say_time);
 	$BContent->addAttribute('id',$comment_id);
 	if(($dice_roll_flag==true)&&($secret_dice_flag==false)&&($nonroll_dice_flag==false)){
-		if($say_time>(int)$room_xml->head->dice_roll->dr_count){
-			// ロール中
-			$str_surface='';
-			$str_daice='';
-			$i=0;
-			foreach($dice as $value){
-				if($i!=0){
-					$str_surface.=',';
-					$str_daice.=',';
-				}
-				$str_surface.=$value[0];
-				$str_daice.=$value[1];
-				$i++;
+		// 複数ユーザー同時ロールは TRPG 進行上頻発するため silent drop しない。
+		// 全ロールを常に受理し、d_surface/d_number/d_result と dr_count (ドラム停止予定時刻) を更新する。
+		// ファイルロック (classFileLock) で書込はシリアライズ済み、XML 整合性は維持。
+		$str_surface='';
+		$str_daice='';
+		$i=0;
+		foreach($dice as $value){
+			if($i!=0){
+				$str_surface.=',';
+				$str_daice.=',';
 			}
-			$room_xml->head->dice->d_surface=$str_surface;
-			$room_xml->head->dice->d_number=$str_daice;
-			$room_xml->head->dice_roll->dr_count=$say_time+2;
-			$room_xml->head->dice_roll->dr_surface=0; //2016.7.8 未使用
-			$room_xml->head->dice->d_result=$dice_result;
-			$BContent->addChild('date',$say_time+2);
-		}else{
-			echo 'ERR=現在ロール中のため、'.$call_name.'さんのロールは行われませんでした。';
-			$save_xml_flag=false;
+			$str_surface.=$value[0];
+			$str_daice.=$value[1];
+			$i++;
 		}
+		$room_xml->head->dice->d_surface=$str_surface;
+		$room_xml->head->dice->d_number=$str_daice;
+		$room_xml->head->dice_roll->dr_count=$say_time+2;
+		$room_xml->head->dice_roll->dr_surface=0; //2016.7.8 未使用
+		$room_xml->head->dice->d_result=$dice_result;
+		$BContent->addChild('date',$say_time+2);
 		$stand_flg=false;
 	}elseif($secret_dice_flag==true){
 		$comment='sd&'.$principal.' '.$comment;

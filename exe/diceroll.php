@@ -59,7 +59,10 @@
             $say_time=time();
 			$comment_id=creatChatMsgId($principal,$say_time);
             $BContent->addAttribute('id',$comment_id);
-            if($say_time>(int)$room_xml->head->dice_roll->dr_count){
+            // 複数ユーザー同時ロールは TRPG 進行上頻発するため silent drop しない。
+            // 全ロールを常に受理し、d_surface/d_number/d_result と dr_count (ドラム停止予定時刻) を更新する。
+            // ファイルロック (classFileLock) で書込はシリアライズ済み、XML 整合性は維持。
+            {
                 $str_surface='';
                 $str_daice='';
                 $total_roll=0;
@@ -77,7 +80,7 @@
                     $i++;
                 }
                 $comment.=$str_daice.')';
-                $room_xml->head->dice_roll->dr_count=$say_time+1;
+                $room_xml->head->dice_roll->dr_count=$say_time+2;
                 $room_xml->head->dice_roll->dr_surface=$dice_surface;
                 $room_xml->head->dice->d_surface=$str_surface;
                 $room_xml->head->dice->d_number=$str_daice;
@@ -133,8 +136,6 @@
                 }else{
                     echo 'ERR=情報を更新できませんでした。';
                 }
-            }else{
-                echo 'ERR=現在ロール中のため、'.$call_name.'さんのロールは行われませんでした。';
             }
         }
     }else{
