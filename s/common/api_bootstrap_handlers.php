@@ -295,34 +295,17 @@ function ai_gm_handle_post_bootstrap_token() {
         ]);
     }
 
-    // Step 8: participant 登録チェック (ブラウザ UI 先行入室の強制)
-    $found_participant = false;
-    if (isset($xml->body->participant)) {
-        foreach ($xml->body->participant as $p) {
-            if ((string)$p->participant_id === $principal_id) {
-                $found_participant = true;
-                break;
-            }
-        }
-    }
-    if (!$found_participant) {
-        ai_gm_bootstrap_record_attempt($room_hash, $client_ip, false);
-        ai_gm_audit_log($room_hash, null, 'bootstrap_token_rejected', [
-            'client_ip' => $client_ip,
-            'principal_id' => $principal_id,
-            'failure_reason' => 'principal_not_participant',
-        ]);
-        ai_gm_error(403, 'principal_not_participant',
-            'This principal_id has not entered the room via the browser UI yet. Enter the room first, then retry.', [
-                'hint_ja'     => '指定したプレイヤーID は、このルームにまだ入室したことがありません。先に利用者のブラウザでこのルームに (ロビー → ルーム入室) 入室してから、本 API を再試行してください。※入室履歴の判定は data.xml の participant リストで行われており、一度でも入室していれば判定が通ります。',
-                'given_principal_id' => $principal_id,
-                'troubleshoot' => [
-                    '1. 利用者がブラウザで ' . $room_name . ' ルームにプレイヤーID "' . $principal_id . '" で入室済みか確認',
-                    '2. 入室時のプレイヤーID と本 API 送信のプレイヤーID が完全一致しているか (大文字小文字含めて)',
-                    '3. ルーム作成直後の場合、作成者 (host) として入室する手順を完了しているか',
-                ],
-            ]);
-    }
+    // Step 8: participant 登録チェックは廃止 (v1.2、2026-12-31)
+    // 以前は「ブラウザ UI 先行入室を必須」とし data.xml の <participant> に principal_id
+    // が無ければ 403 としていたが、下記の理由で撤廃:
+    //   1. participant エントリは退室時に saveRoomXmlFile() が積極的にクリアするため、
+    //      実運用では「入室して閉じた直後」に消え、常時ブラウザを開いていないと認証できない
+    //      状態になっていた (ホストが PC を離れたら AI GM が失効する欠陥)
+    //   2. 連携アプリの価値は「人間とは独立に動く」こと。UI 滞在前提は連携として致命的に弱い
+    //   3. 認証強度はルーム名 + 入室パスワードで十分 (入室パスワードを知らない第三者は
+    //      ブラウザからも入れないため、API 経由でも入れる必要がないと言える)
+    // 認証は「ルーム存在 + パスワード一致 + レート制限」のみに依存。
+    // (ぽん太＠番頭 決定、2026-12-31。Muse には別途説明書面を発行)
 
     // Step 10-11: トークン生成 + tokens テーブル INSERT
     $token_id   = bin2hex(random_bytes(16));
