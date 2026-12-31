@@ -170,6 +170,10 @@ PL は何もせず、ホストだけに「AI GM」タブが見える。
     };
 
     // ---------- トークン一覧 ----------
+    // v1.3 (2026-12-31) 列構成: ラベル / アプリ / 発行元 IP / スコープ / 期限 / 最終使用 / 失効
+    //   - app_id が null なら「-」、ラベルが null なら「-」
+    //   - issued_client_ip != last_used_client_ip なら最終使用 IP に赤字 ⚠ (流出兆候)
+    //   - 旧データ (v3 以前に発行) は app_id / IP 列が NULL のまま表示
     window.aiGmRefreshTokenList = function(){
         if (!isHost) return;
         aiGmFetch('GET', '/host/rooms/' + CONST_ROOM_ID + '/tokens', null)
@@ -181,17 +185,37 @@ PL は何もせず、ホストだけに「AI GM」タブが見える。
                 r.body.tokens.forEach(function(t){
                     var tr = document.createElement('tr');
                     if (t.revoked_at) tr.style.color = '#999';
+
+                    var ipMismatch = !!(t.issued_client_ip && t.last_used_client_ip
+                                       && t.issued_client_ip !== t.last_used_client_ip);
+
+                    var lastUsedCell;
+                    if (t.last_used_at) {
+                        lastUsedCell = t.last_used_at.substring(0, 16);
+                        if (t.last_used_client_ip) {
+                            lastUsedCell += (ipMismatch ? ' ⚠ ' : ' ') + t.last_used_client_ip;
+                        }
+                    } else {
+                        lastUsedCell = '-';
+                    }
+
                     var cells = [
                         t.label || '-',
+                        t.app_id || '-',
+                        t.issued_client_ip || '-',
                         t.scopes,
                         t.expires_at ? t.expires_at.substring(0, 16) : '-',
-                        t.last_used_at ? t.last_used_at.substring(0, 16) : '-',
+                        lastUsedCell,
                         t.revoked_at ? '(失効済)' : null,
                     ];
                     cells.forEach(function(c, idx){
                         var td = document.createElement('td');
                         td.style.cssText = 'padding:2px 4px;border-bottom:1px solid #eee;';
-                        if (idx === 4 && !t.revoked_at) {
+                        if (idx === 5 && ipMismatch && !t.revoked_at) {
+                            td.style.color = '#c33';
+                            td.title = '発行元 IP (' + t.issued_client_ip + ') と最終使用 IP が異なります。トークン流出の兆候の可能性があります。';
+                        }
+                        if (idx === 6 && !t.revoked_at) {
                             var btn = document.createElement('button');
                             btn.textContent = '失効';
                             btn.style.cssText = 'font-size:10px;padding:1px 6px;';

@@ -178,10 +178,25 @@ function ai_gm_handle_post_bootstrap_token() {
         ]);
     }
 
-    // label
+    // label (アプリ側は 2026-12-31 以降 送らない運用。ユーザー任意メモ用)
     $label = isset($body['label']) ? (string)$body['label'] : null;
     if ($label !== null && mb_strlen($label) > 100) {
         $label = mb_substr($label, 0, 100);
+    }
+
+    // app_id (アプリ発行元の一意識別子、v1.3 追加。任意、未指定なら NULL)
+    $app_id = isset($body['app_id']) ? (string)$body['app_id'] : null;
+    if ($app_id !== null && $app_id !== '') {
+        if (!preg_match('/^[A-Za-z0-9_\-.]{1,64}$/', $app_id)) {
+            ai_gm_error(400, 'validation_error', 'Invalid app_id format', [
+                'field'      => 'app_id',
+                'constraint' => '^[A-Za-z0-9_\\-.]{1,64}$ (英数字 + ハイフン + アンダースコア + ドット、1〜64 文字)',
+                'received'   => mb_substr($app_id, 0, 32) . (mb_strlen($app_id) > 32 ? '...' : ''),
+                'hint_ja'    => 'app_id は英数字・ハイフン・アンダースコア・ドットの組合せで 1〜64 文字 (例: ai-gm-app.v0.0.1、com.example.gmbot)。空文字 or 未指定時は NULL 保存されます。',
+            ]);
+        }
+    } else {
+        $app_id = null;
     }
 
     // Step 3: ルーム解決 + レート制限 (room_hash 必要なので先に md5 を算出してからレート制限)
@@ -312,9 +327,11 @@ function ai_gm_handle_post_bootstrap_token() {
     $token      = bin2hex(random_bytes(32));
     $now        = date('c');
     $expires_at = date('c', time() + $ttl_hours * 3600);
-    $final_label = $label ?? ('bootstrap:' . $client_ip . ':' . $now);
+    // v1.3 以降: label は任意。未送信 (NULL) の場合は NULL のまま保存し UI 側で app_id を見せる。
+    // 旧クライアント互換のため「label 明示送信」なら従来通り保存。
+    $final_label = ($label !== null && $label !== '') ? $label : null;
 
-    $stmt = $pdo_meta->prepare('INSERT INTO tokens (token_id, room_id, token, scopes, label, expires_at, created_at, issued_by_participant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+    $stmt = $pdo_meta->prepare('INSERT INTO tokens (token_id, room_id, token, scopes, label, expires_at, created_at, issued_by_participant_id, app_id, issued_client_ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
     $stmt->execute([
         $token_id,
         $room_hash,
@@ -324,6 +341,8 @@ function ai_gm_handle_post_bootstrap_token() {
         $expires_at,
         $now,
         $principal_id,
+        $app_id,
+        $client_ip,
     ]);
 
     // Step 12-13: 監査ログ + 成功試行記録
@@ -334,6 +353,7 @@ function ai_gm_handle_post_bootstrap_token() {
         'granted_scopes'   => $granted_scopes,
         'ttl_hours'        => $ttl_hours,
         'label'            => $final_label,
+        'app_id'           => $app_id,
         'expires_at'       => $expires_at,
         'has_password'     => $xml_password !== '',
     ]);
@@ -347,5 +367,6 @@ function ai_gm_handle_post_bootstrap_token() {
         'scopes'     => $granted_scopes,
         'expires_at' => $expires_at,
         'label'      => $final_label,
+        'app_id'     => $app_id,
     ]);
 }

@@ -189,15 +189,30 @@ function ai_gm_handle_token_issue($room_id) {
     if ($label !== null && mb_strlen($label) > 100) {
         $label = mb_substr($label, 0, 100);
     }
+    if ($label === '') { $label = null; }
 
+    // app_id (v1.3 追加、任意)
+    $app_id = isset($body['app_id']) ? (string)$body['app_id'] : null;
+    if ($app_id !== null && $app_id !== '') {
+        if (!preg_match('/^[A-Za-z0-9_\-.]{1,64}$/', $app_id)) {
+            ai_gm_error(400, 'validation_error', 'Invalid app_id format', [
+                'field'      => 'app_id',
+                'constraint' => '^[A-Za-z0-9_\\-.]{1,64}$',
+            ]);
+        }
+    } else {
+        $app_id = null;
+    }
+
+    $client_ip = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
     $token_id   = bin2hex(random_bytes(16));
     $token      = bin2hex(random_bytes(32));
     $now        = date('c');
     $expires_at = date('c', time() + $ttl_hours * 3600);
 
     $pdo = ai_gm_meta_db();
-    $stmt = $pdo->prepare('INSERT INTO tokens (token_id, room_id, token, scopes, label, expires_at, created_at, issued_by_participant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
-    $stmt->execute([$token_id, $room_id, $token, implode(',', $scopes), $label, $expires_at, $now, $issued_by_pid]);
+    $stmt = $pdo->prepare('INSERT INTO tokens (token_id, room_id, token, scopes, label, expires_at, created_at, issued_by_participant_id, app_id, issued_client_ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+    $stmt->execute([$token_id, $room_id, $token, implode(',', $scopes), $label, $expires_at, $now, $issued_by_pid, $app_id, $client_ip]);
 
     ai_gm_audit_log($room_id, $token_id, 'token_issued', [
         'by'            => $host['principal_id'],
@@ -205,6 +220,8 @@ function ai_gm_handle_token_issue($room_id) {
         'scopes'        => $scopes,
         'ttl_hours'     => $ttl_hours,
         'label'         => $label,
+        'app_id'        => $app_id,
+        'client_ip'     => $client_ip,
         'expires_at'    => $expires_at,
     ]);
 
@@ -214,6 +231,7 @@ function ai_gm_handle_token_issue($room_id) {
         'scopes'     => $scopes,
         'expires_at' => $expires_at,
         'label'      => $label,
+        'app_id'     => $app_id,
     ]);
 }
 
@@ -224,7 +242,7 @@ function ai_gm_handle_token_issue($room_id) {
 function ai_gm_handle_token_list($room_id) {
     $host = ai_gm_require_host($room_id);
     $pdo = ai_gm_meta_db();
-    $stmt = $pdo->prepare('SELECT token_id, scopes, label, expires_at, created_at, revoked_at, last_used_at FROM tokens WHERE room_id = ? ORDER BY created_at DESC');
+    $stmt = $pdo->prepare('SELECT token_id, scopes, label, expires_at, created_at, revoked_at, last_used_at, app_id, issued_client_ip, last_used_client_ip FROM tokens WHERE room_id = ? ORDER BY created_at DESC');
     $stmt->execute([$room_id]);
     $tokens = $stmt->fetchAll();
     ai_gm_json_response(200, ['tokens' => $tokens]);

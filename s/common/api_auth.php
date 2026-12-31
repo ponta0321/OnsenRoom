@@ -139,10 +139,11 @@ function ai_gm_require_auth(array $required_scopes = []) {
         'token_id' => $record['token_id'], 'room_id' => $record['room_id'], 'scopes' => $granted
     ]);
 
-    // last_used_at 更新 (best effort、失敗しても認証継続)
+    // last_used_at + last_used_client_ip 更新 (best effort、失敗しても認証継続)
     try {
-        $up = $pdo->prepare('UPDATE tokens SET last_used_at = ? WHERE token_id = ?');
-        $up->execute([date('c'), $record['token_id']]);
+        $client_ip = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
+        $up = $pdo->prepare('UPDATE tokens SET last_used_at = ?, last_used_client_ip = ? WHERE token_id = ?');
+        $up->execute([date('c'), $client_ip, $record['token_id']]);
     } catch (Exception $e) {
         error_log('[AI GM] Failed to update last_used_at: ' . $e->getMessage());
     }

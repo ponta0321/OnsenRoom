@@ -2225,12 +2225,16 @@ AI GM 設定タブ内レイアウト
     padding: 2px 4px;
 }
 #ai_gm_token_list th:nth-child(1),
-#ai_gm_token_list td:nth-child(1) { width: 34%; } /* ラベル */
+#ai_gm_token_list td:nth-child(1) { width: 14%; } /* ラベル */
 #ai_gm_token_list th:nth-child(2),
-#ai_gm_token_list td:nth-child(2) { width: 26%; } /* スコープ */
+#ai_gm_token_list td:nth-child(2) { width: 16%; } /* アプリ */
 #ai_gm_token_list th:nth-child(3),
-#ai_gm_token_list td:nth-child(3) { width: 18%; } /* 期限 */
+#ai_gm_token_list td:nth-child(3) { width: 15%; } /* 発行元 IP */
 #ai_gm_token_list th:nth-child(4),
-#ai_gm_token_list td:nth-child(4) { width: 14%; } /* 最終使用 */
+#ai_gm_token_list td:nth-child(4) { width: 19%; } /* スコープ */
 #ai_gm_token_list th:nth-child(5),
-#ai_gm_token_list td:nth-child(5) { width: 8%; }  /* 失効ボタン */
+#ai_gm_token_list td:nth-child(5) { width: 11%; } /* 期限 */
+#ai_gm_token_list th:nth-child(6),
+#ai_gm_token_list td:nth-child(6) { width: 17%; } /* 最終使用 (日時 + IP) */
+#ai_gm_token_list th:nth-child(7),
+#ai_gm_token_list td:nth-child(7) { width: 8%; }  /* 失効ボタン */

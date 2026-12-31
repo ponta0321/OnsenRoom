@@ -35,9 +35,11 @@ CONST_PRINCIPAL_ID === CONST_ROOM_CREATOR の時のみ表示。
             <thead>
                 <tr>
                     <th style="padding:2px 4px;border-bottom:1px solid #ccc;">ラベル</th>
+                    <th style="padding:2px 4px;border-bottom:1px solid #ccc;">アプリ</th>
+                    <th style="padding:2px 4px;border-bottom:1px solid #ccc;" title="このトークンを発行した時のクライアント IP">発行元 IP</th>
                     <th style="padding:2px 4px;border-bottom:1px solid #ccc;">スコープ</th>
                     <th style="padding:2px 4px;border-bottom:1px solid #ccc;">期限</th>
-                    <th style="padding:2px 4px;border-bottom:1px solid #ccc;">最終使用</th>
+                    <th style="padding:2px 4px;border-bottom:1px solid #ccc;" title="最終使用日時 と 最終使用 IP。発行元と異なる IP は ⚠ 表示">最終使用</th>
                     <th style="padding:2px 4px;border-bottom:1px solid #ccc;"></th>
                 </tr>
             </thead>
