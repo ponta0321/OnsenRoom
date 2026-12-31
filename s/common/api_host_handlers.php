@@ -331,3 +331,219 @@ function ai_gm_handle_audit_log($room_id) {
     }
     ai_gm_json_response(200, ['entries' => $entries]);
 }
+
+// =============================================================================
+// v1.3 2026-12-31: ブロックリスト (IP / principal_id / app_id)
+// =============================================================================
+
+/**
+ * GET /host/rooms/{room_id}/blocks
+ * ブロックリスト一覧 (ホスト専用)
+ */
+function ai_gm_handle_block_list($room_id) {
+    $host = ai_gm_require_host($room_id);
+    require_once DIR_ROOT . 's/common/block_list.php';
+    $room_dir = DIR_ROOT . 'r/n/' . $room_id . '/';
+    $data = block_list_load($room_dir);
+    ai_gm_json_response(200, [
+        'ips'           => $data['ips'],
+        'principal_ids' => $data['principal_ids'],
+        'app_ids'       => $data['app_ids'],
+        'history'       => $data['history'],
+    ]);
+}
+
+/**
+ * POST /host/rooms/{room_id}/blocks
+ * body: { scope: 'ip'|'pid'|'app', value: '...',
+ *         target_nick?: '...', target_pid?: '...', target_ip?: '...', target_app?: '...' }
+ *
+ * 副作用:
+ *   1. block_list に追加
+ *   2. 対象の tokens を revoked_at セット (IP / principal_id / app_id 一致)
+ *   3. 対象 participant に <kicked>1</kicked> マーク (IP / principal_id 一致、該当者が入室中なら)
+ *   4. システムメッセージ (ctyp=4) を data.xml に投稿
+ *   5. audit_log 記録
+ */
+function ai_gm_handle_block_add($room_id) {
+    $host = ai_gm_require_host($room_id);
+    $body = json_decode(file_get_contents('php://input'), true) ?: [];
+
+    $scope = isset($body['scope']) ? (string)$body['scope'] : '';
+    $value = isset($body['value']) ? (string)$body['value'] : '';
+    if (!in_array($scope, ['ip','pid','app'], true)) {
+        ai_gm_error(400, 'validation_error', 'scope must be ip, pid, or app', [
+            'field'=>'scope','received'=>$scope,
+        ]);
+    }
+    if ($value === '' || mb_strlen($value) > 128) {
+        ai_gm_error(400, 'validation_error', 'value must be 1..128 chars', [
+            'field'=>'value',
+        ]);
+    }
+    // scope 別の値検証
+    if ($scope === 'ip' && !preg_match('/^[0-9a-fA-F:.]{3,45}$/', $value)) {
+        ai_gm_error(400, 'validation_error', 'Invalid IP format');
+    }
+    if ($scope === 'pid' && !preg_match('/^[a-zA-Z0-9]+$/', $value)) {
+        ai_gm_error(400, 'validation_error', 'Invalid principal_id format');
+    }
+    if ($scope === 'app' && !preg_match('/^[A-Za-z0-9_\-.]{1,64}$/', $value)) {
+        ai_gm_error(400, 'validation_error', 'Invalid app_id format');
+    }
+
+    // ホスト本人を間違って弾かないガード (scope=pid で自分 ID、scope=ip で自分 IP)
+    $client_ip = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
+    if ($scope === 'pid' && $value === $host['principal_id']) {
+        ai_gm_error(400, 'validation_error', 'Cannot block yourself (host)', [
+            'hint_ja' => 'ホスト自身のプレイヤーID はブロックできません。',
+        ]);
+    }
+    if ($scope === 'ip' && $value === $client_ip) {
+        ai_gm_error(400, 'validation_error', 'Cannot block your current IP', [
+            'hint_ja' => '現在あなたが接続している IP はブロックできません (接続が切れます)。',
+        ]);
+    }
+
+    require_once DIR_ROOT . 's/common/block_list.php';
+    $room_dir = DIR_ROOT . 'r/n/' . $room_id . '/';
+    $meta = [
+        'by'          => $host['principal_id'],
+        'target_nick' => isset($body['target_nick']) ? (string)$body['target_nick'] : null,
+        'target_pid'  => isset($body['target_pid'])  ? (string)$body['target_pid']  : null,
+        'target_ip'   => isset($body['target_ip'])   ? (string)$body['target_ip']   : null,
+        'target_app'  => isset($body['target_app'])  ? (string)$body['target_app']  : null,
+    ];
+    $added = block_list_add($room_dir, $scope, $value, $meta);
+    if (!$added) {
+        ai_gm_error(409, 'already_exists', 'That entry is already blocked');
+    }
+
+    // === 副作用 1: tokens を revoked_at セット ===
+    $pdo = ai_gm_meta_db();
+    $revoked_count = 0;
+    try {
+        if ($scope === 'ip') {
+            $stmt = $pdo->prepare('UPDATE tokens SET revoked_at = ? WHERE room_id = ? AND revoked_at IS NULL AND (issued_client_ip = ? OR last_used_client_ip = ?)');
+            $stmt->execute([date('c'), $room_id, $value, $value]);
+        } elseif ($scope === 'pid') {
+            $stmt = $pdo->prepare('UPDATE tokens SET revoked_at = ? WHERE room_id = ? AND revoked_at IS NULL AND issued_by_participant_id = ?');
+            $stmt->execute([date('c'), $room_id, $value]);
+        } else { // app
+            $stmt = $pdo->prepare('UPDATE tokens SET revoked_at = ? WHERE room_id = ? AND revoked_at IS NULL AND app_id = ?');
+            $stmt->execute([date('c'), $room_id, $value]);
+        }
+        $revoked_count = $stmt->rowCount();
+    } catch (Exception $e) {
+        error_log('[block_add] revoke tokens failed: ' . $e->getMessage());
+    }
+
+    // === 副作用 2: participant に kicked マーク + システムメッセージ ===
+    // IP / PID 対象のときのみ data.xml を触る (app_id 排斥では data.xml に触らない)
+    $kicked_nick = null;
+    if ($scope === 'ip' || $scope === 'pid') {
+        $room_file   = $room_dir . 'data.xml';
+        $room_mirror = $room_dir . 'data-mirror.xml';
+        if (file_exists($room_file)) {
+            if (!function_exists('autoloadXmlFile')) {
+                require_once DIR_ROOT . 's/common/basicfunction.php';
+                require_once DIR_ROOT . 's/common/function.php';
+                require_once DIR_ROOT . 's/common/exefunction.php';
+            }
+            $lock = new classFileLock($room_dir, $room_id . '_lockfile', 5);
+            if ($lock->flock($room_dir)) {
+                $xml = autoloadXmlFile($room_file, $room_mirror);
+                if ($xml !== false && isset($xml->body->participant)) {
+                    foreach ($xml->body->participant as $p) {
+                        $match = false;
+                        if ($scope === 'pid' && (string)$p->participant_id === $value) $match = true;
+                        if ($scope === 'ip'  && (string)$p->participant_ip === $value) $match = true;
+                        if ($match) {
+                            if (!isset($p->kicked)) $p->addChild('kicked', '1');
+                            else $p->kicked = '1';
+                            $kicked_nick = html_entity_decode((string)$p->participant_nm);
+                        }
+                    }
+                    // システムメッセージ (ctyp=4)
+                    $target_label = $meta['target_nick']
+                        ?? ($scope === 'pid' ? ('プレイヤーID:' . $value) : ($kicked_nick ?: 'IP対象'));
+                    $msg = 'ホスト ('. $host['principal_id'] .') が「' . $target_label . '」を排斥しました';
+                    $c = $xml->body->addChild('content');
+                    $c->addAttribute('id', creatChatMsgId());
+                    $c->addChild('date', (string)time());
+                    $c->addChild('text', htmlentities($msg, ENT_XML1));
+                    $c->addChild('chat_color', '#909090');
+                    $c->addChild('ctyp', '4');
+                    $c->addChild('author', 'システム');
+                    @$xml->asXML($room_file);
+                }
+                $lock->unflock($room_dir);
+            }
+        }
+    } elseif ($scope === 'app') {
+        // app_id 排斥もシステムメッセージ (data.xml 直接編集、kicked は無し)
+        $room_file   = $room_dir . 'data.xml';
+        $room_mirror = $room_dir . 'data-mirror.xml';
+        if (file_exists($room_file)) {
+            if (!function_exists('autoloadXmlFile')) {
+                require_once DIR_ROOT . 's/common/basicfunction.php';
+                require_once DIR_ROOT . 's/common/function.php';
+                require_once DIR_ROOT . 's/common/exefunction.php';
+            }
+            $lock = new classFileLock($room_dir, $room_id . '_lockfile', 5);
+            if ($lock->flock($room_dir)) {
+                $xml = autoloadXmlFile($room_file, $room_mirror);
+                if ($xml !== false) {
+                    $msg = 'ホスト (' . $host['principal_id'] . ') が外部連携アプリ 「' . $value . '」を排斥しました';
+                    $c = $xml->body->addChild('content');
+                    $c->addAttribute('id', creatChatMsgId());
+                    $c->addChild('date', (string)time());
+                    $c->addChild('text', htmlentities($msg, ENT_XML1));
+                    $c->addChild('chat_color', '#909090');
+                    $c->addChild('ctyp', '4');
+                    $c->addChild('author', 'システム');
+                    @$xml->asXML($room_file);
+                }
+                $lock->unflock($room_dir);
+            }
+        }
+    }
+
+    // === 副作用 3: audit_log ===
+    ai_gm_audit_log($room_id, null, 'block_added', [
+        'by'            => $host['principal_id'],
+        'scope'         => $scope,
+        'value'         => $value,
+        'target_nick'   => $meta['target_nick'],
+        'revoked_tokens'=> $revoked_count,
+    ]);
+
+    ai_gm_json_response(201, [
+        'scope'         => $scope,
+        'value'         => $value,
+        'revoked_tokens'=> $revoked_count,
+    ]);
+}
+
+/**
+ * DELETE /host/rooms/{room_id}/blocks/{scope}/{value}
+ */
+function ai_gm_handle_block_remove($room_id, $scope, $value) {
+    $host = ai_gm_require_host($room_id);
+    if (!in_array($scope, ['ip','pid','app'], true)) {
+        ai_gm_error(400, 'validation_error', 'scope must be ip, pid, or app');
+    }
+    require_once DIR_ROOT . 's/common/block_list.php';
+    $room_dir = DIR_ROOT . 'r/n/' . $room_id . '/';
+    $removed = block_list_remove($room_dir, $scope, $value, ['by' => $host['principal_id']]);
+    if (!$removed) {
+        ai_gm_error(404, 'not_found', 'That entry is not in the block list');
+    }
+    ai_gm_audit_log($room_id, null, 'block_removed', [
+        'by'    => $host['principal_id'],
+        'scope' => $scope,
+        'value' => $value,
+    ]);
+    http_response_code(204);
+    exit;
+}

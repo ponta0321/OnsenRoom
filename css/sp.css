@@ -957,6 +957,22 @@ AI GM 設定タブ内レイアウト (SP 用、pc.css と同方針で高さを�
     color: #333;
     font-weight: bold;
 }
+
+/*////////////////////////////////////////////////////////////////
+ブロック (排斥) 関連 UI (SP)
+////////////////////////////////////////////////////////////////*/
+#participant_space .plist_ip { font-family: monospace; color: #666; }
+#participant_space .plist_block_btn {
+    font-size: 9px; padding: 0 4px; margin-left: 4px;
+    color: #c33; border: 1px solid #c33; background: #fff;
+    cursor: pointer; border-radius: 3px;
+}
+#participant_space .plist_block_btn:hover { background: #fee; }
+#block_panel_root {
+    max-height: 65vh;
+    overflow-y: auto;
+    padding-right: 4px;
+}
 #ai_gm_token_list {
     width: 100%;
     table-layout: fixed;

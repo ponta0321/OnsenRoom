@@ -1401,6 +1401,13 @@ v1.00
                 if((string)$obj_room->body->participant[$i]->participant_id==$principal){
                     $obj_room->body->participant[$i]->participant_ut=$now_time;
                     $obj_room->body->participant[$i]->participant_nm=htmlentities($nick_name);
+                    // v1.3 2026-12-31: 最終 IP を更新 (IP が変わった時も追従)
+                    $client_ip_now=function_exists('getClientIP')?getClientIP():($_SERVER['REMOTE_ADDR']??'');
+                    if(isset($obj_room->body->participant[$i]->participant_ip)){
+                        $obj_room->body->participant[$i]->participant_ip=$client_ip_now;
+                    }else{
+                        $obj_room->body->participant[$i]->addChild('participant_ip',$client_ip_now);
+                    }
                     $participant_update_flag=true;
                 }
             }else{
@@ -1414,7 +1421,10 @@ v1.00
         $nodeCharacter->addChild('participant_id',$principal);
         $nodeCharacter->addChild('participant_nm',htmlentities($nick_name,ENT_XML1));
         $nodeCharacter->addChild('participant_ut',$now_time);
-        debug_trace_enter('saveRoomXmlFile.added',array('principal'=>$principal,'nick_name'=>$nick_name));
+        // v1.3 2026-12-31: 初回入室時の IP を記録
+        $client_ip_now=function_exists('getClientIP')?getClientIP():($_SERVER['REMOTE_ADDR']??'');
+        $nodeCharacter->addChild('participant_ip',$client_ip_now);
+        debug_trace_enter('saveRoomXmlFile.added',array('principal'=>$principal,'nick_name'=>$nick_name,'ip'=>$client_ip_now));
     }
     // AI GM 連携: 有効ルームなら秘匿本文・パスワードを data.xml から除外する
     // (Q-006 核心要件、Phase 1 §1.10)

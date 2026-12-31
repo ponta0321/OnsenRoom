@@ -510,19 +510,51 @@ function CB(HttpObj){
     }
     // 参加者情報
     var nodeParticipantSpace=document.getElementById('participant_space');
-    var memberParticipantId=resHTTP.getElementsByTagName('participant_id');
-    var memberParticipantNm=resHTTP.getElementsByTagName('participant_nm');
-    var memberParticipantUt=resHTTP.getElementsByTagName('participant_ut');
+    // v1.3 2026-12-31: participant ノード単位で読むように変更 (IP / kicked フラグを一緒に拾う)
+    var participantNodes=resHTTP.getElementsByTagName('participant');
+    var isHostViewer=(typeof CONST_PRINCIPAL_ID!=='undefined')
+                   && (typeof CONST_ROOM_CREATOR!=='undefined')
+                   && CONST_PRINCIPAL_ID!==''
+                   && CONST_PRINCIPAL_ID===CONST_ROOM_CREATOR;
     var textParticipantHtml='';
-    for(k=0;k<(memberParticipantId.length);k++){
-        listNickName[memberParticipantId[k].textContent]={0:memberParticipantNm[k].textContent,1:memberParticipantUt[k].textContent};
+    var kickedMe=false;
+    for(k=0;k<participantNodes.length;k++){
+        var pNode=participantNodes[k];
+        // 直下の子要素だけ取る (ネストした participant_nm 等が祖先にあっても影響ないようにする)
+        function _child(tag){
+            var list=pNode.getElementsByTagName(tag);
+            // 直下が優先。XML 構造上 participant 直下にしか無いので [0] で十分
+            return list.length>0 ? list[0].textContent : '';
+        }
+        var pid=_child('participant_id');
+        var pnm=_child('participant_nm');
+        var put=_child('participant_ut');
+        var pip=_child('participant_ip');
+        var pkicked=_child('kicked');
+        if(pid===''){ continue; }
+        listNickName[pid]={0:pnm,1:put};
+        // 自分が kicked されたら即ロビー送還 (後段で処理)
+        if(pkicked==='1' && pid===CONST_PRINCIPAL_ID){
+            kickedMe=true;
+        }
         textParticipantHtml+='<div class="participant_list">';
-        textParticipantHtml+='<p class="top"><a href="'+CONST_ROBBY_URL_ROOT+'player-detail.php?c='+memberParticipantId[k].textContent+'" target="_blank">'+memberParticipantNm[k].textContent+'</a></p>';
-        textParticipantHtml+='<p class="bottom">ID:<span class="plist_id" onClick="pushPListID(\''+memberParticipantId[k].textContent+'\');" title="'+memberParticipantId[k].textContent+'">'+memberParticipantId[k].textContent+'</span>　LAST:'+stmpToDate(memberParticipantUt[k].textContent)+'</p>';
-        textParticipantHtml+='</div>';    
+        textParticipantHtml+='<p class="top"><a href="'+CONST_ROBBY_URL_ROOT+'player-detail.php?c='+pid+'" target="_blank">'+pnm+'</a></p>';
+        textParticipantHtml+='<p class="bottom">ID:<span class="plist_id" onClick="pushPListID(\''+pid+'\');" title="'+pid+'">'+pid+'</span>　LAST:'+stmpToDate(put)+'</p>';
+        // ホスト視点のみ IP + 排斥ボタン表示 (自分以外)
+        if(isHostViewer && pip!=='' && pid!==CONST_PRINCIPAL_ID){
+            textParticipantHtml+='<p class="bottom" style="font-size:10px;color:#666;">IP:<span class="plist_ip">'+pip+'</span>';
+            textParticipantHtml+=' <button type="button" class="plist_block_btn" onClick="blockAddFromParticipant(\''+pid+'\',\''+pip+'\',\''+pnm.replace(/\\\'/g,\"\\\\'\")+'\')" title="このプレイヤーをIP + プレイヤーIDで排斥">排斥</button></p>';
+        }
+        textParticipantHtml+='</div>';
     }
     if(nodeParticipantSpace.innerHTML!=textParticipantHtml){
         nodeParticipantSpace.innerHTML=textParticipantHtml;
+    }
+    // 自分が排斥されたらロビーに送還 (1 回だけ)
+    if(kickedMe && !window.__kickedHandled){
+        window.__kickedHandled=true;
+        alert('ホストによってこのルームから排斥されました。ロビーに戻ります。');
+        try{ location.href=CONST_ROBBY_URL_ROOT; }catch(e){ location.href='/'; }
     }
     // 共有メモ・設定の更新
     var memberGameData=null;

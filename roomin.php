@@ -109,6 +109,23 @@ if(!file_exists($room_file)){
 	header('Location: '.$lobby_url.'roomout.php?err=1') ;
 	exit;
 }
+// v1.3 2026-12-31: ブロックリスト判定 (ホストが設定した IP/PID 排斥)
+if(file_exists(DIR_ROOT.'s/common/block_list.php')){
+	require_once DIR_ROOT.'s/common/block_list.php';
+	$__client_ip=function_exists('getClientIP')?getClientIP():($_SERVER['REMOTE_ADDR']??'');
+	$__block_hit=block_list_match($room_dir,$__client_ip,$principal_id,null);
+	if($__block_hit!==false){
+		if(function_exists('ai_gm_warn')){
+			ai_gm_warn('roomin.err10',array(
+				'reason'=>'blocked',
+				'scope'=>$__block_hit['scope'],
+				'value_masked'=>substr($__block_hit['value'],0,6).'***',
+			));
+		}
+		header('Location: '.$lobby_url.'roomout.php?err=10') ;
+		exit;
+	}
+}
 if(!checkPlayerCapacity($serv_delay_facter)){
 	if (function_exists('ai_gm_warn')) {
 		ai_gm_warn('roomin.err9', array('serv_delay_facter' => $serv_delay_facter ?? null));

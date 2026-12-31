@@ -225,6 +225,28 @@ function ai_gm_handle_post_bootstrap_token() {
         ]);
     }
 
+    // Step 4.5: ブロックリスト判定 (v1.3 2026-12-31)
+    // ホストが設定した IP / principal_id / app_id のいずれかに一致すれば 403 で拒否。
+    // audit_log と bootstrap_token_attempts に記録して以後のレート制限対象にも入れる。
+    if (file_exists(DIR_ROOT . 's/common/block_list.php')) {
+        require_once DIR_ROOT . 's/common/block_list.php';
+        $block_hit = block_list_match($room_dir, $client_ip, $principal_id, $app_id);
+        if ($block_hit !== false) {
+            ai_gm_bootstrap_record_attempt($room_hash, $client_ip, false);
+            ai_gm_audit_log($room_hash, null, 'bootstrap_token_rejected', [
+                'client_ip'     => $client_ip,
+                'principal_id'  => $principal_id,
+                'app_id'        => $app_id,
+                'failure_reason'=> 'blocked',
+                'block_scope'   => $block_hit['scope'],
+            ]);
+            ai_gm_error(403, 'forbidden_blocked', 'Access is blocked for this room', [
+                'hint_ja'    => 'このルームはあなたの IP またはプレイヤーID、またはアプリ (app_id) をブロックしています。ホストに解除を依頼してください。',
+                'block_scope'=> $block_hit['scope'], // 'ip' | 'pid' | 'app'
+            ]);
+        }
+    }
+
     // Step 5: AI GM 有効化チェック
     $pdo_meta = ai_gm_meta_db();
     $stmt = $pdo_meta->prepare('SELECT ai_gm_enabled FROM rooms WHERE room_id = ?');

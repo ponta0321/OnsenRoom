@@ -135,6 +135,31 @@ function ai_gm_require_auth(array $required_scopes = []) {
         }
     }
 
+    // v1.3 2026-12-31: block_list 再判定。
+    // bootstrap-token 発行後にホストがブロック設定を追加したケースを捕捉する二重防御。
+    // トークンは失効させずその場で 403 のみ返す (ホストが blocks DELETE で解除すれば復活)。
+    if (file_exists(DIR_ROOT . 's/common/block_list.php')) {
+        require_once DIR_ROOT . 's/common/block_list.php';
+        $client_ip_now = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
+        $room_dir_now  = DIR_ROOT . 'r/n/' . $record['room_id'] . '/';
+        $block_hit = block_list_match(
+            $room_dir_now,
+            $client_ip_now,
+            isset($record['issued_by_participant_id']) ? $record['issued_by_participant_id'] : null,
+            isset($record['app_id']) ? $record['app_id'] : null
+        );
+        if ($block_hit !== false) {
+            if (function_exists('ai_gm_warn')) ai_gm_warn('auth.blocked', [
+                'token_id' => $record['token_id'],
+                'scope'    => $block_hit['scope'],
+            ]);
+            ai_gm_error(403, 'forbidden_blocked', 'Access is blocked for this room', [
+                'hint_ja'    => 'このトークン発行元 (IP / プレイヤーID / アプリ) はルームホストによりブロックされています。ホストに解除を依頼してください。',
+                'block_scope'=> $block_hit['scope'],
+            ]);
+        }
+    }
+
     if (function_exists('ai_gm_debug')) ai_gm_debug('auth.ok', [
         'token_id' => $record['token_id'], 'room_id' => $record['room_id'], 'scopes' => $granted
     ]);

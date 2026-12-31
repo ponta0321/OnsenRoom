@@ -83,7 +83,8 @@
                     <span id="setting_block_tab2" onClick="pushSettingTab(2)">個別</span>
                     <span id="setting_block_tab3" onClick="pushSettingTab(3)">カード</span>
                     <span id="setting_block_tab4" onClick="pushSettingTab(4)" style="display:none;">外部連携</span>
-                    <span id="setting_block_tab5" onClick="pushSettingTab(5)">ヘルプ</span>
+                    <span id="setting_block_tab5" onClick="pushSettingTab(5)" style="display:none;">ブロック</span>
+                    <span id="setting_block_tab6" onClick="pushSettingTab(6)">ヘルプ</span>
                 </div>
                 <div id="setting_block1" class="tab_block">
                     <?php require(DIR_ROOT.'s/views/roomsetting.php');?>
@@ -102,6 +103,9 @@
                     <?php if(file_exists(DIR_ROOT.'s/views/ai_gm_panel.php')){ require(DIR_ROOT.'s/views/ai_gm_panel.php'); } ?>
                 </div>
                 <div id="setting_block5" class="tab_block" style="display:none;">
+                    <?php if(file_exists(DIR_ROOT.'s/views/block_panel.php')){ require(DIR_ROOT.'s/views/block_panel.php'); } ?>
+                </div>
+                <div id="setting_block6" class="tab_block" style="display:none;">
                     <?php require(DIR_ROOT.'s/views/roomhelp.php');?>
                 </div>
             </div>
@@ -357,7 +361,7 @@ var puw_no_list=[<?php if(file_exists(DIR_ROOT.'s/views/roomad.php')){echo '\'99
 function
 ////////////////////////////////////////////////////////////////*/
 function pushSettingTab(tab_key){
-    for(var i=1;i<7;i++){
+    for(var i=1;i<8;i++){
         var tab=document.getElementById('setting_block_tab'+i);
         var blk=document.getElementById('setting_block'+i);
         if(!tab || !blk) continue;
@@ -369,10 +373,13 @@ function pushSettingTab(tab_key){
             blk.style.display="none";
         }
     }
-    // タブ 4 (外部連携) を開いた瞬間、サーバ最新状態を取り直す。
-    // 別端末や連携アプリが bootstrap-token で発行した分も即時反映させる狙い。
+    // タブ 4 (外部連携) を開いた瞬間、サーバ最新状態を取り直す
     if(tab_key==4 && typeof window.aiGmRefreshStatus==="function"){
         try { window.aiGmRefreshStatus(); } catch(e){}
+    }
+    // タブ 5 (ブロック、ホスト専用) を開いた瞬間、サーバ最新状態を取り直す
+    if(tab_key==5 && typeof window.blockRefreshList==="function"){
+        try { window.blockRefreshList(); } catch(e){}
     }
 }
 function setDefaultPositionPUW(boot_flag){

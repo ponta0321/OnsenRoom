@@ -2230,6 +2230,42 @@ AI GM 設定タブ内レイアウト
     color: #333;
     font-weight: bold;
 }
+
+/*////////////////////////////////////////////////////////////////
+ブロック (排斥) 関連 UI
+  - 参加者カード内の IP 表示 + 排斥ボタン (ホストのみ表示)
+  - ブロックタブ本体 (block_panel.php)
+////////////////////////////////////////////////////////////////*/
+#participant_space .plist_ip {
+    font-family: monospace;
+    color: #666;
+}
+#participant_space .plist_block_btn {
+    font-size: 9px;
+    padding: 0 4px;
+    margin-left: 4px;
+    color: #c33;
+    border: 1px solid #c33;
+    background: #fff;
+    cursor: pointer;
+    border-radius: 3px;
+}
+#participant_space .plist_block_btn:hover {
+    background: #fee;
+}
+#block_panel_root {
+    max-height: 480px;
+    overflow-y: auto;
+    padding-right: 4px;
+}
+#block_panel_root details > summary {
+    outline: none;
+    padding: 2px 0;
+}
+#block_panel_root details[open] > summary {
+    color: #333;
+    font-weight: bold;
+}
 #ai_gm_token_list {
     width: 100%;
     table-layout: fixed;

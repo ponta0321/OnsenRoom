@@ -135,6 +135,15 @@ try {
     if (preg_match('#^/host/rooms/([^/]+)/audit-log$#', $path, $m) && $method === 'GET') {
         ai_gm_handle_audit_log($m[1]);
     }
+    // v1.3 2026-12-31: ブロックリスト CRUD
+    if (preg_match('#^/host/rooms/([^/]+)/blocks$#', $path, $m)) {
+        if ($method === 'GET')  ai_gm_handle_block_list($m[1]);
+        if ($method === 'POST') ai_gm_handle_block_add($m[1]);
+    }
+    if (preg_match('#^/host/rooms/([^/]+)/blocks/([^/]+)/([^/]+)$#', $path, $m) && $method === 'DELETE') {
+        // /blocks/{scope}/{value}, scope = ip|pid|app
+        ai_gm_handle_block_remove($m[1], $m[2], rawurldecode($m[3]));
+    }
 
     // ----- AI GM 状態 (Bearer 認証、一時停止ホワイトリスト対象) -----
     if (preg_match('#^/rooms/([^/]+)/gm-status$#', $path, $m)) {
