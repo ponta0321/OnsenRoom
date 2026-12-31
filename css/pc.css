@@ -2201,3 +2201,36 @@ textarea:focus{
     font-size: 10px;
     margin-top: 8px;
 }
+
+/*////////////////////////////////////////////////////////////////
+AI GM 設定タブ内レイアウト
+  デフォルトウィンドウサイズではパネル全体の縦長がはみ出すため、
+  パネル自身を max-height + overflow-y:auto に収めてスクロール可能に。
+  また token 一覧は label が長くなりやすい (アプリ発行時の自動命名を
+  受けると 50 文字超も) ので table-layout:fixed + word-break で折り返す。
+////////////////////////////////////////////////////////////////*/
+#ai_gm_panel_root {
+    max-height: 420px;
+    overflow-y: auto;
+    padding-right: 4px; /* スクロールバー分の余白 */
+}
+#ai_gm_token_list {
+    width: 100%;
+    table-layout: fixed;
+    word-break: break-all;
+}
+#ai_gm_token_list th,
+#ai_gm_token_list td {
+    vertical-align: top;
+    padding: 2px 4px;
+}
+#ai_gm_token_list th:nth-child(1),
+#ai_gm_token_list td:nth-child(1) { width: 34%; } /* ラベル */
+#ai_gm_token_list th:nth-child(2),
+#ai_gm_token_list td:nth-child(2) { width: 26%; } /* スコープ */
+#ai_gm_token_list th:nth-child(3),
+#ai_gm_token_list td:nth-child(3) { width: 18%; } /* 期限 */
+#ai_gm_token_list th:nth-child(4),
+#ai_gm_token_list td:nth-child(4) { width: 14%; } /* 最終使用 */
+#ai_gm_token_list th:nth-child(5),
+#ai_gm_token_list td:nth-child(5) { width: 8%; }  /* 失効ボタン */

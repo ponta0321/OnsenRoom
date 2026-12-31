@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1.0,minimum-scale=1.0,maximum-scale=1.0,user-scalable=no">
 <title><?=$global_page_title;?></title>
 <link rel="stylesheet" type="text/css" href="<?=URL_ROOT;?>css/common.css?2026103101">
-<link rel="stylesheet" type="text/css" href="<?=URL_ROOT;?>css/sp.css?2018070101">
+<link rel="stylesheet" type="text/css" href="<?=URL_ROOT;?>css/sp.css?2026123101">
 <script type="text/javascript" charset="UTF-8" src="<?=URL_ROOT;?>js/dom.js?2026103104"></script>
 <script type="text/javascript" charset="UTF-8" src="<?=URL_ROOT;?>js/draggable.js?2026103104"></script>
 <script type="text/javascript" charset="UTF-8" src="<?=URL_ROOT;?>js/const.js?2026122916"></script>
