@@ -2053,11 +2053,25 @@ function pushDiceRoll(){
     document.getElementById('id_roll_button').disabled=true;
     document.getElementById('id_dice_count_number').disabled=true;
     document.getElementById('id_dice_surface').disabled=true;
+    // v1.3 2026-12-31: チャットの発言先 select と連動させる。
+    //   見学者 (observer_flag=1) は常に 3 (見学用) 固定、
+    //   それ以外で select が無い / 不正値なら 1 (メイン) フォールバック。
+    //   diceroll.php サーバ側でも 1-3 範囲外は 1 に矯正される。
+    var sayTargetEl=document.getElementById('id_say_target');
+    var temp_chat_type;
+    if(typeof CONST_OBSERVER_FLAG!=='undefined' && CONST_OBSERVER_FLAG==1){
+        temp_chat_type=3;
+    }else if(sayTargetEl && (sayTargetEl.value==='1'||sayTargetEl.value==='2'||sayTargetEl.value==='3')){
+        temp_chat_type=parseInt(sayTargetEl.value,10);
+    }else{
+        temp_chat_type=1;
+    }
     postForm(CONST_URL_ROOT+'exe/diceroll.php',{
         chat_color:document.getElementById('id_chat_color').value,
         call_name:document.getElementById('id_call_name').value,
         dcn:document.getElementById('id_dice_count_number').value,
         ds:document.getElementById('id_dice_surface').value,
+        chat_type:temp_chat_type,
         principal:CONST_PRINCIPAL_ID,
         nick_name:CONST_NICKNAME,
         xml:CONST_ROOM_ID,

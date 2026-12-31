@@ -324,5 +324,6 @@ const CONST_NICKNAME='<?=$nick_name;?>'; // プレイヤーニックネーム
 const CONST_ROOM_TYPE='<?=$room_type;?>'; // ルームタイプ
 const CONST_VOICE_CODE='<?=$voice_invite_code;?>'; // ボイスコード
 const CONST_ROOM_CREATOR='<?=addslashes((string)$xml->head->creator);?>'; // ルーム作成者 (ホスト判定用)
+const CONST_OBSERVER_FLAG=<?=(int)$observer_flag;?>; // 0=参加者 1=見学者 (発言 chat_type 判定用、v1.3)
 window.ROOM_AI_GM_ENABLED = <?= (function_exists('ai_gm_is_room_enabled') && ai_gm_is_room_enabled($base_room_file)) ? 'true' : 'false' ?>; // AI GM 有効フラグ
 </script>
