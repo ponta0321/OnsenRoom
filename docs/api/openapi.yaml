@@ -1843,7 +1843,7 @@ components:
       required: [text]
       properties:
         text: { type: string }
-        channel: { type: string, enum: [main, chat, observer], default: main }
+        channel: { type: string, enum: [main, chat, observer], default: main, description: "発言先チャネル (v1.3 2026-12-31 以降 UI タブと連動: main=ctyp1 / chat=ctyp2 / observer=ctyp3。それ以前は記録のみで UI 無関係)" }
         author_display_name: { type: string, description: "GM 名義、NPC 名義" }
         character_id: { type: string, nullable: true, description: "立ち絵指定" }
         visibility:
@@ -2004,6 +2004,15 @@ components:
           type: array
           items: { type: string }
           description: secret=true の場合の宛先
+        channel:
+          type: string
+          enum: [main, chat, observer]
+          default: main
+          description: "発言先チャネル (v1.3 2026-12-31 追加)。UI タブと連動 (main=メイン(ctyp=1) / chat=雑談(ctyp=2) / observer=見学用(ctyp=3))"
+        author_display_name:
+          type: string
+          nullable: true
+          description: 発言者表示名 (40 文字以内)
 
     DiceResult:
       type: object

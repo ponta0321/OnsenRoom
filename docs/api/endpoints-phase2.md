@@ -47,7 +47,7 @@ Phase 2 の書込系は全て以下が共通で適用されます (個別エン�
 | フィールド | 型 | 必須 | デフォルト | 説明 |
 |---|---|---|---|---|
 | `text` | `string` | ○ | - | 本文。1〜5000 文字 |
-| `channel` | `enum<"main"\|"chat"\|"observer">` | 任意 | `"main"` | チャネル |
+| `channel` | `enum<"main"\|"chat"\|"observer">` | 任意 | `"main"` | 発言先チャネル。v1.3 (2026-12-31) で UI タブと直接連動 (main=メイン(ctyp=1) / chat=雑談(ctyp=2) / observer=見学用(ctyp=3))。それ以前はこのパラメータが記録のみで UI 表示には無関係 (常に無印=全てタブ) だった |
 | `author_display_name` | `?string` | 任意 | スコープ依存 (下記) | 発言者表示名。40 文字以内 |
 | `chat_color` | `string` | 任意 | `"#000000"` | `^#[0-9A-Fa-f]{6}$`。不正値は `#000000` に |
 | `character_id` | `?string` | 任意 | `null` | 立ち絵キャラ ID (Phase 2.1 では XML 記録のみ) |
@@ -81,6 +81,7 @@ Phase 2 の書込系は全て以下が共通で適用されます (個別エン�
 
 ### 副作用
 - `data.xml` `<body><content>` に発言追加 (秘匿本文は `saveRoomXmlFile` で sanitize)
+  - **v1.3 以降**: `<ctyp>` タグに channel マッピング値を保存 (main→1, chat→2, observer→3)。UI チャットタブで該当分類に出る
 - `events.sqlite` に `chat_posted` を INSERT
   - payload: `{message_id, channel, author, visibility:{kind,recipients}, text, actor_mode}`
 - 秘匿発言 (`plot`/`secret`/`whisper`) は `secret_comment_list.php` に本文保存 (`gm_store` スコープ保有者が読める)
@@ -124,6 +125,7 @@ curl -X POST https://trpgonsenroom.com/api/v1/rooms/$ROOM_ID/messages \
 | `secret` | `bool` | 任意 | `false` | シークレットダイス |
 | `recipients` | `array<string>` | **`secret=true` なら必須** | `[]` | 秘匿宛先。MVP では正確に 1 件のみ |
 | `author_display_name` | `?string` | 任意 | スコープ依存 | 発言者表示名 |
+| `channel` | `enum<"main"\|"chat"\|"observer">` | 任意 | `"main"` | 発言先チャネル (v1.3 2026-12-31 追加)。UI タブと連動 (main=メイン(ctyp=1) / chat=雑談(ctyp=2) / observer=見学用(ctyp=3))。それ以前は常に `ctyp=1` (メイン) 固定だった |
 
 #### `command` の形式
 - **内部ダイス** (`system` null/空/`"onsen_internal"`): `/^(\d+)[dD](\d+)(?:\s*[\+\-]\s*(\d+))?$/`
@@ -161,7 +163,9 @@ curl -X POST https://trpgonsenroom.com/api/v1/rooms/$ROOM_ID/messages \
 - `500 internal_error`: `rollDice` が false 返却
 
 ### 副作用
-- `data.xml` `<body><content>` に発言追加 (`ctyp=1`、システム発言扱い)
+- `data.xml` `<body><content>` に発言追加
+  - **v1.3 (2026-12-31) 以降**: `<ctyp>` タグは `channel` パラメータに応じて `1/2/3` (main/chat/observer)
+  - それ以前: 常に `ctyp=1` (メイン固定)
 - `history.sqlite.dice_results` に INSERT (`dice_id`, `message_id`, `character_id`, `command`, `system`, `rands_json`, `total`, `success`, `secret`, `recipients`, `occurred_at`, `raw_text`)
 - `events.sqlite` に `dice_rolled` を INSERT
 

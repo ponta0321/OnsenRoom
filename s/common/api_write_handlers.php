@@ -220,8 +220,12 @@ function ai_gm_handle_post_message($room_id) {
         $BContent->addChild('text', htmlentities($comment, ENT_XML1));
         $BContent->addChild('chat_color', $chat_color);
         $BContent->addChild('author', htmlentities($author_display_name, ENT_XML1));
-        // ctyp: 0=通常、1=システム。GM 発言は通常チャット扱い
-        $BContent->addChild('ctyp', '0');
+        // v1.3 2026-12-31: channel → ctyp マッピング (UI タブ分類と整合)
+        //   main=1 (メイン) / chat=2 (雑談) / observer=3 (見学用)
+        //   旧仕様では常に 0 (無印) で UI タブ「全て」以外に出なかった
+        $ctyp_map = ['main' => '1', 'chat' => '2', 'observer' => '3'];
+        $ctyp_value = isset($ctyp_map[$channel]) ? $ctyp_map[$channel] : '1';
+        $BContent->addChild('ctyp', $ctyp_value);
 
         // 立ち絵 (character_id 指定時、既存 head 配下の stand_* ノードを再利用)
         if ($character_id !== null && preg_match('/^[a-zA-Z0-9]+$/', $character_id)) {
@@ -408,6 +412,12 @@ function ai_gm_handle_post_dice($room_id) {
         }
     }
 
+    // v1.3 2026-12-31: channel (発言先種別) パラメータ追加。既定は 'main'
+    $channel = isset($body['channel']) ? (string)$body['channel'] : 'main';
+    if (!in_array($channel, ['main', 'chat', 'observer'], true)) {
+        ai_gm_error(400, 'validation_error', 'channel must be main|chat|observer');
+    }
+
     // ダイス実行: system が null / onsen_internal なら内部 rollDice、それ以外は BCDice
     ai_gm_ensure_room_helpers();
     $use_bcdice = ($system !== null && $system !== 'onsen_internal' && $system !== '');
@@ -498,7 +508,10 @@ function ai_gm_handle_post_dice($room_id) {
         $BContent->addChild('text', htmlentities($comment, ENT_XML1));
         $BContent->addChild('chat_color', '#000000');
         $BContent->addChild('author', htmlentities($author_display_name, ENT_XML1));
-        $BContent->addChild('ctyp', '1'); // システムメッセージ扱い
+        // v1.3 2026-12-31: channel → ctyp マッピング (main=1/chat=2/observer=3)
+        //   旧仕様では常に 1 (メイン) 固定だった
+        $ctyp_map_dice = ['main' => '1', 'chat' => '2', 'observer' => '3'];
+        $BContent->addChild('ctyp', $ctyp_map_dice[$channel]);
 
         $saved = saveRoomXmlFile($xml, $room_file, $principal, $author_display_name, 0);
         $lock->unflock($room_dir);
