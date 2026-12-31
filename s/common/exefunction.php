@@ -501,7 +501,8 @@ v1.00
         $BContent->addAttribute('id',creatChatMsgId());
         $BContent->addChild('date',time());
         $BContent->addChild('text',htmlentities($comment,ENT_XML1));
-        $BContent->addChild('chat_color','#000000');
+        $BContent->addChild('chat_color','#909090');
+        $BContent->addChild('ctyp',4); // 4 = システムメッセージ (v1.3 2026-12-31 新設)
         $BContent->addChild('author','システム');
         // 100を超えたコメントを削除
         $overflow_comment=couting($obj_room->body->content)-100;
@@ -1251,6 +1252,7 @@ v1.01
         $BContent->addChild('date',time());
         $BContent->addChild('text',htmlentities($comment,ENT_XML1));
         $BContent->addChild('chat_color','#909090');
+        $BContent->addChild('ctyp',4); // 4 = システムメッセージ (v1.3 2026-12-31 新設)
         $BContent->addChild('author','システム');
         // 100を超えたコメントを削除
         $overflow_comment=couting($obj_room->body->content)-100;
@@ -1574,7 +1576,7 @@ v1.04
         $sxml_b_c->addChild('date',$now_time);
         $sxml_b_c->addChild('text',htmlentities('ルーム「'.$room_name.'」が作成されました。',ENT_XML1));
         $sxml_b_c->addChild('chat_color','#909090');
-        $sxml_b_c->addChild('ctyp',1);
+        $sxml_b_c->addChild('ctyp',4); // 4 = システムメッセージ (v1.3 2026-12-31 新設)
         $sxml_b_c->addChild('author','システム');
         // ルームファイルの保存
         if($sxml->asXML($room_file)){

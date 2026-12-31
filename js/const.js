@@ -960,6 +960,8 @@ function displayChatText(ctyp){
                     outputlineData+='<span class="ctz">雑</span>';
                 }else if(text_chat_array[i][6]==3){
                     outputlineData+='<span class="ctk">見</span>';
+                }else if(text_chat_array[i][6]==4){
+                    outputlineData+='<span class="cts">シ</span>';
                 }
                 outputlineData+='<span class="'+font_color_list[text_chat_array[i][1]]+'">'+text_chat_array[i][2]+' : '+text_chat_array[i][3]+'</span>';
                 outputlineData+='<span class="font_lightgray"> '+stmpToDate(text_chat_array[i][0])+' ';

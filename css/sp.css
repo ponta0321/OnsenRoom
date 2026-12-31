@@ -933,6 +933,13 @@ comment_space
     padding:1px 2px;
     margin-right:3px;
 }
+#comment_space .cts{
+    border-radius:12px;
+    background-color:#C8C8C8;
+    color:#555;
+    padding:1px 2px;
+    margin-right:3px;
+}
 
 /*////////////////////////////////////////////////////////////////
 AI GM 設定タブ内レイアウト (SP 用、pc.css と同方針で高さを狭める)

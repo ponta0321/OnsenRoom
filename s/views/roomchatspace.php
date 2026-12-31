@@ -51,6 +51,24 @@
                             }
                         ?></pre>
                     </span>
+                    <select id="id_say_target" title="発言先の種別 (タブ切替に追従、権限範囲内のみ)" style="width:72px;margin-left:4px;" <?=(($login_flag!=true)||(($observer_flag!=0)&&($observer_write!=0)))?'disabled="disabled"':'';?> >
+<?php
+    // 発言先 select (2026-12-31 新設):
+    //   権限マトリクス
+    //     参加者 (observer_flag=0): メイン / 雑談 / 見学用
+    //     見学者 (observer_flag=1): 見学用 のみ (observer_write=0 が前提)
+    //   システム(4) はユーザー選択不可 (サーバ側書込専用)
+    if($observer_flag!=1){
+        echo '<option value="1" selected="selected">メイン</option>';
+        echo '<option value="2">雑談</option>';
+        if($observer_write==0){
+            echo '<option value="3">見学用</option>';
+        }
+    }else{
+        echo '<option value="3" selected="selected">見学用</option>';
+    }
+?>
+                    </select>
                 </td>
                 <td style="width:42px;text-align:center;vertical-align:top;">
                     <input type="button" value="ログ" onClick="confirmOutputLog();" style="width:40px;z-index:501;" <?=$login_flag!=true?'disabled="disabled"':'';?> />
@@ -113,6 +131,7 @@
         <span id="chat_type1_tab" onClick="pushChatTypeTab(1)">メイン<div style="display:inline;" id="chat_type1_cnt"></div></span>
         <span id="chat_type2_tab" onClick="pushChatTypeTab(2)">雑談<div style="display:inline;" id="chat_type2_cnt"></div></span>
         <span id="chat_type3_tab" <?=$observer_write!=0?'style="display:none;"':'';?> onClick="pushChatTypeTab(3)">見学用<div style="display:inline;" id="chat_type3_cnt"></div></span>
+        <span id="chat_type4_tab" onClick="pushChatTypeTab(4)">システム<div style="display:inline;" id="chat_type4_cnt"></div></span>
     </div>
     <div style="border:1px solid #AAA;padding-left:2px;margin:-2px 2px 0 2px;"><div id="comment_space" style="overflow:auto;"></div></div>
 </div>
@@ -122,18 +141,42 @@ var leftCharDetail=0;
 var chattextcookie_load_no=0;
 	
 function pushChatTypeTab(tab_key){
-	for(var i=0;i<4;i++){
+	for(var i=0;i<5;i++){
+		var el=document.getElementById('chat_type'+i+'_tab');
+		if(!el) continue;
 		if(i==tab_key){
-			document.getElementById('chat_type'+i+'_tab').classList.add("lt_t_tab_actived");
+			el.classList.add("lt_t_tab_actived");
 		}else{
-			document.getElementById('chat_type'+i+'_tab').classList.remove("lt_t_tab_actived");
+			el.classList.remove("lt_t_tab_actived");
 		}
 	}
-	if((tab_key>=0)&&(tab_key<=3)){
+	if((tab_key>=0)&&(tab_key<=4)){
 		last_comment='**nothing**';
 		chat_type_flag=tab_key;
 		displayChatText(chat_type_flag);
+		syncSayTargetWithTab(tab_key);
 	}
+}
+// 発言先 select をタブ切替に追従させる (権限範囲内のみ)。
+// 「全て」や「システム」タブはユーザーが選べる発言先ではないので select は変更しない。
+// 見学者 (observer_flag=1) は「見学用」固定、他タブに切り替えても select は変えない。
+function syncSayTargetWithTab(tab_key){
+	var sel=document.getElementById('id_say_target');
+	if(!sel) return;
+	if(<?=$observer_flag;?>==1){
+		// 見学者は 3 固定
+		return;
+	}
+	// tab_key 1=メイン, 2=雑談, 3=見学用 のときのみ追従
+	if(tab_key==1 || tab_key==2 || (tab_key==3 && <?=$observer_write==0?'true':'false';?>)){
+		// select に該当 option が存在するか確認してから設定 (権限で非表示になっている場合がある)
+		var hasOption=false;
+		for(var i=0;i<sel.options.length;i++){
+			if(sel.options[i].value==String(tab_key)){ hasOption=true; break; }
+		}
+		if(hasOption) sel.value=String(tab_key);
+	}
+	// tab_key 0 (全て) / 4 (システム) のときは select 変更しない (現在値を維持)
 }
 function deleteStandImage(){
 	document.getElementById('stand_img0').style.display='none';
@@ -206,11 +249,20 @@ function postPutComment(){
 	if(temp_call_name==""){
 		temp_call_name='<?=$nick_name!=""?$nick_name:$principal_id;?>';
 	}
-	var temp_chat_type=chat_type_flag;
+	// 発言先種別は select の値を優先。select が無い/値不正なら従来のタブ連動フォールバック。
+	// 見学者は常に 3、ユーザー選択ではシステム(4) を選べない (サーバ側書込専用) ため許可しない。
+	var temp_chat_type;
+	var sayTargetEl=document.getElementById('id_say_target');
 	if(<?=$observer_flag!=1?0:1;?>==1){
 		temp_chat_type=3;
-	}else if(temp_chat_type==0){
-		temp_chat_type=1
+	}else if(sayTargetEl && (sayTargetEl.value=='1' || sayTargetEl.value=='2' || sayTargetEl.value=='3')){
+		temp_chat_type=parseInt(sayTargetEl.value,10);
+	}else{
+		// フォールバック: タブ連動 (0=全て→1=メイン、4=システムも 1 に矯正)
+		temp_chat_type=chat_type_flag;
+		if(temp_chat_type==0 || temp_chat_type==4){
+			temp_chat_type=1;
+		}
 	}
 	if(temp_comment!=""){
 		setChatTextCookie();

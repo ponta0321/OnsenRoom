@@ -224,7 +224,7 @@ if($exfilelock->flock($room_dir)){
 		$comment=$nick_name.'さんが、入室しました。';
 		$contentComment->addChild('text',htmlentities($comment,ENT_XML1));
 		$contentComment->addChild('chat_color','#909090');
-		$contentComment->addChild('ctyp',1);
+		$contentComment->addChild('ctyp',4); // 4 = システムメッセージ (v1.3 2026-12-31 新設)
 		$contentComment->addChild('author',htmlentities($say_man));
 	}
 	// ルームの保存

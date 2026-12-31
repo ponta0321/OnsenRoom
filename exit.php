@@ -79,7 +79,7 @@ header('Last-Modified: '.gmdate( 'D, d M Y H:i:s' ).' GMT');
             $comment=$nick_name.'さんが、退室しました。';
             $contentComment->addChild('text',htmlentities($comment,ENT_XML1));
             $contentComment->addChild('chat_color','#909090');
-            $contentComment->addChild('ctyp',1);
+            $contentComment->addChild('ctyp',4); // 4 = システムメッセージ (v1.3 2026-12-31 新設)
             $contentComment->addChild('author',htmlentities($say_man));
         }
         // ルームの保存

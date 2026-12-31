@@ -139,8 +139,8 @@
             $say_time=time();
             $nodeContent->addChild('date',$say_time);
             $nodeContent->addChild('text',htmlentities($comment,ENT_XML1));
-            $nodeContent->addChild('chat_color',$chat_color);
-            $nodeContent->addChild('ctyp',1);
+            $nodeContent->addChild('chat_color','#909090');
+            $nodeContent->addChild('ctyp',4); // 4 = システムメッセージ (v1.3 2026-12-31 新設)
             $say_man='システム';
             $nodeContent->addChild('author',htmlentities($say_man,ENT_XML1));
         }

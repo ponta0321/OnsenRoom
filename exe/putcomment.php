@@ -43,9 +43,13 @@ $call_name='ななし';
 if(!empty($_POST['call_name'])){
 	$call_name=$_POST['call_name'];
 }
-$chat_type=1; // 1=メイン 2=雑談 3=見学用
+$chat_type=1; // 1=メイン 2=雑談 3=見学用 (4=システムはサーバ側書込専用、ユーザーからは不可)
 if(!empty($_POST['chat_type'])){
-	$chat_type=$_POST['chat_type'];
+	$chat_type=(int)$_POST['chat_type'];
+	// ユーザーが送れるのは 1/2/3 のみ。範囲外 (0 や 4 以上) は 1=メインにフォールバック
+	if($chat_type<1 || $chat_type>3){
+		$chat_type=1;
+	}
 	if($observer_flag==1) $chat_type=3;
 }
 $stand_img=-1;

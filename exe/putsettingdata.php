@@ -273,8 +273,8 @@
                         $BContent->addAttribute('id',creatChatMsgId());
                         $BContent->addChild('date',time());
                         $BContent->addChild('text',htmlentities($comment,ENT_XML1));
-                        $BContent->addChild('chat_color','#000000');
-                        $BContent->addChild('ctyp',1);
+                        $BContent->addChild('chat_color','#909090');
+                        $BContent->addChild('ctyp',4); // 4 = システムメッセージ (v1.3 2026-12-31 新設)
                         $BContent->addChild('author','システム');
                         // 100を超えたコメントを削除
                         $overflow_comment=couting($room_xml->body->content)-100;
