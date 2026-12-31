@@ -1015,6 +1015,106 @@ paths:
                     type: array
                     items: { $ref: '#/components/schemas/AuditLogEntry' }
 
+  # ============================== v1.3 追加: ブロックリスト CRUD (ホスト専用) ==============================
+
+  /host/rooms/{room_id}/blocks:
+    get:
+      tags: [host]
+      summary: "ブロックリスト一覧 (v1.3 追加)"
+      description: "IP / principal_id / app_id のブロック中エントリ + 操作履歴 (最新 200 件) を取得"
+      security: [{ CookieAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      responses:
+        '200':
+          description: "ブロックリスト + 履歴"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ips:           { type: array, items: { type: string } }
+                  principal_ids: { type: array, items: { type: string } }
+                  app_ids:       { type: array, items: { type: string } }
+                  history:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        at:     { type: string, format: date-time }
+                        scope:  { type: string, enum: [ip, pid, app] }
+                        value:  { type: string }
+                        action: { type: string, enum: [add, remove] }
+                        by:     { type: string, description: "操作実行者の principal_id" }
+                        target_nick: { type: string, nullable: true }
+                        target_pid:  { type: string, nullable: true }
+                        target_ip:   { type: string, nullable: true }
+                        target_app:  { type: string, nullable: true }
+        '403': { description: "呼び出し元がホストでない" }
+    post:
+      tags: [host]
+      summary: "ブロック追加 (v1.3 追加)"
+      description: |
+        IP / principal_id / app_id をブロックリストに追加。
+        副作用:
+          - 対象 tokens を revoked_at セット
+          - IP/PID 排斥時は入室中の participant に <kicked>1</kicked> マーク (次回ポーリングでロビー送還)
+          - システムメッセージ (ctyp=4) 投稿
+          - audit_log に block_added 記録
+      security: [{ CookieAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [scope, value]
+              properties:
+                scope:  { type: string, enum: [ip, pid, app] }
+                value:  { type: string, maxLength: 128 }
+                target_nick: { type: string, nullable: true, description: "ログ用の相手ニックネーム" }
+                target_pid:  { type: string, nullable: true }
+                target_ip:   { type: string, nullable: true }
+                target_app:  { type: string, nullable: true }
+      responses:
+        '201':
+          description: "ブロック追加成功"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  scope: { type: string }
+                  value: { type: string }
+                  revoked_tokens: { type: integer, description: "連動失効したトークン数" }
+        '400': { description: "validation_error (scope/value 不正、自分自身のブロック)" }
+        '403': { description: "呼び出し元がホストでない" }
+        '409': { description: "already_exists (既にブロック済み)" }
+
+  /host/rooms/{room_id}/blocks/{scope}/{value}:
+    delete:
+      tags: [host]
+      summary: "ブロック解除 (v1.3 追加)"
+      security: [{ CookieAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - name: scope
+          in: path
+          required: true
+          schema: { type: string, enum: [ip, pid, app] }
+        - name: value
+          in: path
+          required: true
+          description: "URL エンコード必須 (特に IPv6 の : はエンコード)"
+          schema: { type: string }
+      responses:
+        '204': { description: "解除成功" }
+        '400': { description: "scope 不正" }
+        '403': { description: "呼び出し元がホストでない" }
+        '404': { description: "そのエントリはブロックリストに無い" }
+
   # ============================== v1.1 追加: 不足エンドポイント全追従 ==============================
   # 本セクションは実装 API #1-85 のうち、本 YAML v1.0 で未定義だった 47 本を追加する (v1.6.1 で網羅)。
   # 完全仕様は docs/api/endpoints-phase1-4.md 参照。
@@ -1047,9 +1147,11 @@ paths:
       summary: ドメイン + ルーム名 + パスワード + プレイヤーID から Bearer 発行
       description: |
         連携アプリの初回接続経路。ルーム名は md5 でルームハッシュに解決。
-        principal_id は既に data.xml.body.participant に登録済みが必須 (ブラウザ UI 先行入室の強制)。
+        v1.2 (2026-12-31) で participant 必須チェックは撤廃 (常時ブラウザ入室前提が
+        連携価値を損なう設計欠陥と判断)。principal_id は記録用のみ。
         パスワードなしルームは空文字 "" を送信すれば成功。
         スコープは read/write/gm_store のみ (pl_proxy/app は silent drop)。
+        v1.3 で app_id (アプリ識別子) + blocks リスト判定 + forbidden_blocked 追加。
         2 軸レート制限あり (ルーム 10/時 + IP 20/時、成功時カウンタリセット)。
       security: []
       requestBody:
@@ -1067,14 +1169,21 @@ paths:
                   type: array
                   items: { type: string, enum: [read, write, gm_store] }
                 ttl_hours: { type: integer, minimum: 1, maximum: 48, default: 12 }
-                label: { type: string, maxLength: 100 }
+                label:
+                  type: string
+                  maxLength: 100
+                  description: "ユーザー任意メモ。v1.3 以降アプリは app_id を推奨、label は省略が標準"
+                app_id:
+                  type: string
+                  pattern: "^[A-Za-z0-9_\\-.]{1,64}$"
+                  description: "v1.3 追加。アプリ発行元の一意識別子 (例: ai-gm-app.v0.0.1)。ホスト UI 表示 + ブロック対象"
       responses:
         '201':
-          description: "{token_id, token, room_id, scopes, expires_at, label}"
+          description: "{token_id, token, room_id, scopes, expires_at, label, app_id}"
         '401':
           description: invalid_credentials (ルーム名未存在 or パスワード不一致、enum 対策で同一 response)
         '403':
-          description: ai_gm_not_enabled / principal_not_participant
+          description: "ai_gm_not_enabled / forbidden_blocked (v1.3: IP/PID/app_id ブロック中)。v1.2 以降 principal_not_participant は廃止"
         '423':
           description: tour_room (見学専用ルーム + 書込スコープ要求)
         '429':
@@ -1843,7 +1952,7 @@ components:
       required: [text]
       properties:
         text: { type: string }
-        channel: { type: string, enum: [main, chat, observer], default: main, description: "発言先チャネル (v1.3 2026-12-31 以降 UI タブと連動: main=ctyp1 / chat=ctyp2 / observer=ctyp3。それ以前は記録のみで UI 無関係)" }
+        channel: { type: string, enum: [main, chat, observer], default: main, description: "発言先チャネル (v1.3 2026-12-31 以降 UI タブと連動: main=ctyp1 / chat=ctyp2 / observer=ctyp3。それ以前は記録のみで UI 無関係)。ctyp=4 システムタブはサーバ書込専用、API からは指定不可" }
         author_display_name: { type: string, description: "GM 名義、NPC 名義" }
         character_id: { type: string, nullable: true, description: "立ち絵指定" }
         visibility:
@@ -2008,7 +2117,7 @@ components:
           type: string
           enum: [main, chat, observer]
           default: main
-          description: "発言先チャネル (v1.3 2026-12-31 追加)。UI タブと連動 (main=メイン(ctyp=1) / chat=雑談(ctyp=2) / observer=見学用(ctyp=3))"
+          description: "発言先チャネル (v1.3 2026-12-31 追加)。UI タブと連動 (main=メイン(ctyp=1) / chat=雑談(ctyp=2) / observer=見学用(ctyp=3))。ctyp=4 システムタブはサーバ書込専用、API からは指定不可"
         author_display_name:
           type: string
           nullable: true
@@ -2294,7 +2403,12 @@ components:
           type: array
           items: { type: string, enum: [read, write, gm_store] }
         ttl_hours: { type: integer, default: 12, maximum: 48 }
-        label: { type: string, nullable: true, description: "識別用メモ" }
+        label: { type: string, nullable: true, description: "ユーザー任意メモ" }
+        app_id:
+          type: string
+          nullable: true
+          pattern: "^[A-Za-z0-9_\\-.]{1,64}$"
+          description: "v1.3 追加。アプリ発行元の一意識別子 (例: ai-gm-app.v0.0.1)"
 
     TokenIssueResponse:
       type: object
@@ -2305,6 +2419,8 @@ components:
           type: array
           items: { type: string }
         expires_at: { type: string, format: date-time }
+        label: { type: string, nullable: true }
+        app_id: { type: string, nullable: true, description: "v1.3 追加" }
 
     TokenSummary:
       type: object
@@ -2318,6 +2434,9 @@ components:
         revoked_at: { type: string, nullable: true, format: date-time }
         last_used_at: { type: string, nullable: true, format: date-time }
         label: { type: string, nullable: true }
+        app_id: { type: string, nullable: true, description: "v1.3 追加。アプリ発行元の一意識別子" }
+        issued_client_ip: { type: string, nullable: true, description: "v1.3 追加。発行時のクライアント IP" }
+        last_used_client_ip: { type: string, nullable: true, description: "v1.3 追加。最終使用時のクライアント IP。issued と異なる場合は流出兆候" }
 
     AuditLogEntry:
       type: object

@@ -778,10 +778,11 @@ curl -H "Authorization: Bearer $TOKEN" \
 |---|---|---|---|---|
 | `room_name` | `string` | ○ | `^[a-zA-Z0-9_\-]{1,64}$` | ルーム名 (平文、ホストがブラウザで入室時に使った名前) |
 | `room_password` | `string` | ○ (**空文字可**) | 0〜128 文字、非空時は `^[0-9a-zA-Z]+$` | 入室パスワード (空文字 = パスワードなしルーム対応) |
-| `principal_id` | `string` | ○ | `^[a-zA-Z0-9]+$` | 利用者の participant_id (**既にブラウザ UI でそのルームに入室済み** でないと 403) |
+| `principal_id` | `string` | ○ | `^[a-zA-Z0-9]+$` | 利用者の participant_id (v1.2 で participant 必須チェック撤廃、現在は記録用のみ) |
 | `scopes` | `array<string>` | 任意 | `["read","write","gm_store"]` の部分集合 | `pl_proxy` / `app` は silent drop (エラーにしない)。既定 `["read","write","gm_store"]` |
 | `ttl_hours` | `int` | 任意 | 1〜48 (`AI_GM_TOKEN_MAX_TTL_HOURS`) | 有効期限。既定 12 |
-| `label` | `?string` | 任意 | 100 文字以内 | 管理用ラベル (推奨形式: `"bootstrap:<app_id>:<timestamp>"`) |
+| `label` | `?string` | 任意 | 100 文字以内 | ユーザー任意メモ (v1.3 以降、アプリは `app_id` に移行推奨で label 省略が標準) |
+| `app_id` | `?string` | 任意 (v1.3 追加) | `^[A-Za-z0-9_\-.]{1,64}$` | アプリ発行元の一意識別子 (例: `ai-gm-app.v0.0.1`, `com.example.gmbot`)。ホスト UI の「外部連携」タブに表示される。ブロック対象にもなる |
 
 ### レスポンス `201 Created`
 
@@ -792,44 +793,52 @@ curl -H "Authorization: Bearer $TOKEN" \
 | `room_id` | `string` | 解決されたルームハッシュ (`md5(room_name)`、32 hex) |
 | `scopes` | `array<string>` | 確定スコープ (silent drop 後) |
 | `expires_at` | `ISO8601` | 有効期限 |
-| `label` | `?string` | 設定ラベル (未指定時は `"bootstrap:<client_ip>:<now>"`) |
+| `label` | `?string` | 設定ラベル (v1.3 以降 未指定なら NULL、以前は `"bootstrap:<client_ip>:<now>"` 自動生成) |
+| `app_id` | `?string` | 送信された app_id (未指定なら NULL) |
 
 ### 主なエラー
 
 | HTTP | code | 条件 |
 |---|---|---|
-| 400 | `validation_error` | 必須フィールド欠落、形式不正、ttl_hours 上限超過 |
-| 401 | `invalid_credentials` | ルーム名未存在 or パスワード不一致 (**enumeration 対策で同一 response**) |
+| 400 | `validation_error` | 必須フィールド欠落、形式不正、ttl_hours 上限超過、`app_id` 形式不正 |
+| 401 | `invalid_credentials` | ルーム名未存在 or パスワード不一致 (**enumeration 対策で同一 response**、v1.1) |
+| 403 | `forbidden_blocked` | **v1.3 追加**: IP / principal_id / app_id のいずれかがルーム単位のブロックリストに登録済み。詳細: `detail.block_scope = "ip" \| "pid" \| "app"` |
 | 403 | `ai_gm_not_enabled` | ルームで AI GM 連携が未有効化 |
-| 403 | `principal_not_participant` | `principal_id` がそのルームの `data.xml.body.participant[]` に含まれない (= ブラウザ UI 先行入室なし) |
+| ~~403~~ | ~~`principal_not_participant`~~ | **v1.2 で撤廃** (常時ブラウザ入室前提が連携価値を損なう設計欠陥と判断、ぽん太＠番頭決定) |
 | 423 | `tour_room` | 見学専用ルームで書込スコープ要求 |
 | 429 | `rate_limited` | ルーム or IP 単位の失敗上限超過 (`Retry-After: 3600`、成功時カウンタリセット) |
 | 503 | `service_unavailable` | `AI_GM_RUNTIME_ENABLED=false` |
 
 ### 副作用
-- `meta.sqlite.tokens` に INSERT (既存 `/host/rooms/{id}/tokens` と同じスキーマ、`issued_by_participant_id = principal_id`)
+- `meta.sqlite.tokens` に INSERT (`issued_by_participant_id=principal_id`、v1.3 以降 `app_id` / `issued_client_ip` も記録)
 - `meta.sqlite.bootstrap_token_attempts` に試行記録 (成功時は該当組合せ全削除 = カウンタリセット)
-- `meta.sqlite.audit_log` に `bootstrap_token_issued` / `bootstrap_token_rejected` 記録
+- `meta.sqlite.audit_log` に `bootstrap_token_issued` / `bootstrap_token_rejected` 記録 (v1.3 以降 `app_id` も payload に含む)
 - 発行トークンは既存 `GET /host/rooms/{id}/tokens` で一覧表示、`DELETE .../tokens/{token_id}` で失効可能
 
-### パスワードなしルームの扱い
+### パスワードなしルームの扱い (v1.1)
 - `room_password: ""` で空文字送信 → `data.xml.head.password` が空文字なら一致扱い (hash_equals)
-- **サーバ側で追加セキュリティ保証なし** (フラット権限理念、ホスト自己責任)。実セッション前にパスワード設定を推奨するかはアプリの判断
+- **サーバ側で追加セキュリティ保証なし** (フラット権限理念、ホスト自己責任)
+
+### AI GM 有効化中の password 検証 (v1.2+ 修正済)
+- AI GM 有効化すると `data.xml` の `<password/>` が空化され、実パスワードは `room_auth.php` に退避される (秘匿分離設計)
+- サーバはこれを透過的に参照するので、アプリ側は**入室パスワードをそのまま送るだけでよい**
 
 ### アプリ側実装ガイド (設計書 §7 準拠)
 - **パスワードは必ずメモリのみ保持**、取得後即破棄、OS 安全保管、ログ非出力
 - 公式ドメイン allowlist (`trpgonsenroom.com`, `onsenroom.jis.click`) 検証、HTTPS 必須
 - `scopes` 応答が要求と異なる場合 (silent drop 検知) は warning ログ出力
 - `expires_at` 1 時間前にアプリログ警告、期限切れ時はプレイヤー ID + パスワード + ルーム名を再入力プロンプト
+- **`app_id` を推奨送信** (ホストがいたずらアプリを識別・排斥できるようにするため)
+- **403 `forbidden_blocked` を受けたら**: ユーザーに「ホストがこのアプリ/IP/ID をブロックしました」旨を通知、`detail.block_scope` で理由を伝える
 
 ### curl 例
 
 ```bash
-# 正常発行
+# 正常発行 (v1.3 推奨: app_id を指定)
 curl -X POST https://trpgonsenroom.com/api/v1/auth/bootstrap-token \
   -H "Content-Type: application/json" \
-  -d '{"room_name":"myroom","room_password":"secretpw","principal_id":"myplayer","scopes":["read","write","gm_store"],"ttl_hours":12,"label":"bootstrap:ai-gm-app-v1:2026-12-29T22:00+09:00"}'
-# → 201 Created {"token_id":"...", "token":"...", "room_id":"...", "scopes":["read","write","gm_store"], "expires_at":"...", "label":"..."}
+  -d '{"room_name":"myroom","room_password":"secretpw","principal_id":"myplayer","scopes":["read","write","gm_store"],"ttl_hours":12,"app_id":"my-ai-gm-app.v0.0.1"}'
+# → 201 Created {"token_id":"...", "token":"...", "room_id":"...", "scopes":[...], "expires_at":"...", "label":null, "app_id":"my-ai-gm-app.v0.0.1"}
 
 # 未存在ルーム or パスワード不一致 (enum 対策、同一 response)
 curl -X POST https://trpgonsenroom.com/api/v1/auth/bootstrap-token \
@@ -837,16 +846,175 @@ curl -X POST https://trpgonsenroom.com/api/v1/auth/bootstrap-token \
   -d '{"room_name":"wrong","room_password":"x","principal_id":"myplayer"}'
 # → 401 {"code":"invalid_credentials","message":"Room name or password incorrect"}
 
-# パスワードなしルームから Bearer 取得
+# ブロック済み (v1.3)
 curl -X POST https://trpgonsenroom.com/api/v1/auth/bootstrap-token \
   -H "Content-Type: application/json" \
-  -d '{"room_name":"freeroom","room_password":"","principal_id":"myplayer"}'
-# → 201 Created (data.xml.head.password が空文字なら成功)
+  -d '{"room_name":"myroom","room_password":"pw","principal_id":"spammer01","app_id":"bad-app.v1"}'
+# → 403 {"code":"forbidden_blocked","message":"Access is blocked for this room","detail":{"block_scope":"app", ...}}
 ```
 
 ### 設計書
-- 完全仕様: [`document/ai_gm_integration/14_bearer_bootstrap_design.md`](../../document/ai_gm_integration/14_bearer_bootstrap_design.md) v1.1 (非公開設計書)
+- 完全仕様: [`document/ai_gm_integration/14_bearer_bootstrap_design.md`](../../document/ai_gm_integration/14_bearer_bootstrap_design.md) v1.3 (非公開設計書)
 - Playwright 検証: `tools/ai_gm_test/tests/api/bootstrap_token.spec.js` (10 ステップ、全 PASS)
+
+---
+
+## #86 POST /host/rooms/{room_id}/blocks (v1.3 追加、ブロックリスト追加)
+
+ホストが IP / principal_id / app_id をルーム単位のブロックリストに追加する。
+対象が入室中なら即キック、既発行トークンは自動失効、システムメッセージ投稿される。
+
+### 認証
+- **Cookie セッション必須** (`CONST_PRINCIPAL_ID === CONST_ROOM_CREATOR` の時のみ可)
+- 他ユーザー (PL / 見学者) が呼び出すと 403
+
+### パスパラメータ
+- `room_id`: `md5(room_name)`
+
+### リクエストボディ
+
+| フィールド | 型 | 必須 | 制約 | 説明 |
+|---|---|---|---|---|
+| `scope` | `enum<"ip"\|"pid"\|"app">` | ○ | | ブロック種別 |
+| `value` | `string` | ○ | 1〜128 文字、scope 別に形式制約 | IP アドレス or principal_id or app_id |
+| `target_nick` | `?string` | 任意 | | 操作ログ用の相手ニックネーム |
+| `target_pid` | `?string` | 任意 | | 操作ログ用 (IP ブロック時に相手 PID も残したい場合) |
+| `target_ip` | `?string` | 任意 | | 操作ログ用 (PID ブロック時に相手 IP も残したい場合) |
+| `target_app` | `?string` | 任意 | | 操作ログ用 |
+
+**scope 別の value 形式**:
+- `ip`: `^[0-9a-fA-F:.]{3,45}$` (IPv4 / IPv6 のゆるい許容)
+- `pid`: `^[a-zA-Z0-9]+$`
+- `app`: `^[A-Za-z0-9_\-.]{1,64}$`
+
+### レスポンス `201 Created`
+
+| フィールド | 型 | 説明 |
+|---|---|---|
+| `scope` | `string` | 送信値 |
+| `value` | `string` | 送信値 |
+| `revoked_tokens` | `int` | 連動して失効された既発行トークン数 |
+
+### 主なエラー
+
+| HTTP | code | 条件 |
+|---|---|---|
+| 400 | `validation_error` | scope/value 形式不正、自分自身 (ホスト) の IP/PID を指定、長さ超過 |
+| 401 | `unauthorized` | Cookie セッションなし |
+| 403 | `forbidden` | 呼び出し元がホストではない |
+| 409 | `already_exists` | 既にブロックリストに登録済み |
+
+### 副作用
+- `r/n/<room_id>/block_list.php` に追記 (PHP 配列リテラル、冪等 add)
+- `tokens` 一致トークンを `revoked_at` セット (IP → `issued_client_ip`/`last_used_client_ip`、PID → `issued_by_participant_id`、app → `app_id`)
+- IP/PID ブロック時: 対象 participant の `<kicked>1</kicked>` マーク + 「ホスト (xxx) が「yyy」を排斥しました」システムメッセージ (ctyp=4)
+- app ブロック時: 「ホスト (xxx) が外部連携アプリ 「app_id」を排斥しました」システムメッセージ (ctyp=4)
+- `audit_log` に `block_added` 記録
+
+### curl 例
+
+```bash
+# IP 排斥 (Cookie 認証、ブラウザから実行相当)
+curl -X POST https://trpgonsenroom.com/api/v1/host/rooms/$ROOM_ID/blocks \
+  --cookie "PHPSESSID=..." \
+  -H "Content-Type: application/json" \
+  -d '{"scope":"ip","value":"14.13.49.96","target_nick":"荒らし太郎","target_pid":"spam01"}'
+# → 201 Created {"scope":"ip","value":"14.13.49.96","revoked_tokens":2}
+
+# アプリ排斥
+curl -X POST https://trpgonsenroom.com/api/v1/host/rooms/$ROOM_ID/blocks \
+  --cookie "PHPSESSID=..." \
+  -H "Content-Type: application/json" \
+  -d '{"scope":"app","value":"bad-app.v0","target_app":"bad-app.v0"}'
+# → 201 Created {"scope":"app","value":"bad-app.v0","revoked_tokens":0}
+```
+
+---
+
+## #87 GET /host/rooms/{room_id}/blocks (v1.3 追加、ブロックリスト一覧)
+
+現在ブロック中の全エントリと操作履歴を取得。
+
+### 認証
+- **Cookie セッション必須** (ホストのみ)
+
+### レスポンス `200 OK`
+
+| フィールド | 型 | 説明 |
+|---|---|---|
+| `ips` | `array<string>` | ブロック中の IP 一覧 |
+| `principal_ids` | `array<string>` | ブロック中の principal_id 一覧 |
+| `app_ids` | `array<string>` | ブロック中の app_id 一覧 |
+| `history` | `array<object>` | 操作履歴 (最新 200 件保持)。各要素は `{at, scope, value, action("add"\|"remove"), by, target_nick?, target_pid?, target_ip?, target_app?}` |
+
+### curl 例
+
+```bash
+curl https://trpgonsenroom.com/api/v1/host/rooms/$ROOM_ID/blocks \
+  --cookie "PHPSESSID=..."
+# → 200 {"ips":["14.13.49.96"],"principal_ids":["spam01"],"app_ids":["bad-app.v0"],"history":[...]}
+```
+
+---
+
+## #88 DELETE /host/rooms/{room_id}/blocks/{scope}/{value} (v1.3 追加、ブロック解除)
+
+ブロックリストから 1 件削除。既発行トークンの自動復活はしない (必要なら再発行してもらう)。
+
+### 認証
+- **Cookie セッション必須** (ホストのみ)
+
+### パスパラメータ
+- `scope`: `ip` | `pid` | `app`
+- `value`: URL エンコード必須 (特に IPv6 の `:` はエンコード)
+
+### レスポンス `204 No Content`
+
+### 主なエラー
+
+| HTTP | code | 条件 |
+|---|---|---|
+| 400 | `validation_error` | scope 不正 |
+| 404 | `not_found` | そのエントリはブロックリストに無い |
+
+### 副作用
+- `block_list.php` から該当エントリを削除、history に `remove` 追記
+- `audit_log` に `block_removed` 記録
+
+### curl 例
+
+```bash
+curl -X DELETE https://trpgonsenroom.com/api/v1/host/rooms/$ROOM_ID/blocks/ip/14.13.49.96 \
+  --cookie "PHPSESSID=..."
+# → 204 No Content
+```
+
+---
+
+## GET /host/rooms/{room_id}/tokens レスポンス (v1.3 更新)
+
+既存 `#34 GET /host/rooms/{room_id}/tokens` のレスポンスに 3 列追加:
+
+```json
+{
+  "tokens": [
+    {
+      "token_id": "90076e80...",
+      "scopes": "read,write,gm_store",
+      "label": null,                                  // v1.3 以降 NULL 標準
+      "expires_at": "2026-12-31T21:07:32+09:00",
+      "created_at": "2026-12-31T20:49:32+09:00",
+      "revoked_at": null,
+      "last_used_at": "2026-12-31T20:50:02+09:00",
+      "app_id": "ai-gm-app.v0.0.1",                   // v1.3 追加
+      "issued_client_ip": "14.13.49.96",              // v1.3 追加
+      "last_used_client_ip": "14.13.49.96"            // v1.3 追加
+    }
+  ]
+}
+```
+
+発行元 IP と最終使用 IP が異なる場合、UI 側では ⚠ 表示 (流出兆候)。
 
 ---
 
@@ -857,6 +1025,5 @@ curl -X POST https://trpgonsenroom.com/api/v1/auth/bootstrap-token \
 - Phase 3 (#46-63): 18 本 ✅
 - Phase 4 (#64-84): 21 本 ✅
 - **v1.6.1 追加 (#85): bootstrap-token 1 本 ✅**
-- **合計: 85 / 85 エンドポイント**
-
-次は Phase 5: README に全エンドポイントの導線と目次を整備して全ドキュメントを統合。
+- **v1.3 追加 (#86-88): blocks CRUD 3 本 ✅**
+- **合計: 88 / 88 エンドポイント**

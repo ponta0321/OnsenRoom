@@ -8,7 +8,7 @@
 - **プロトコル**: HTTPS JSON API
 - **認可**: Bearer トークン (ホストがルーム内 UI で発行)
 - **OpenAPI 定義**: [openapi.yaml](openapi.yaml) (OAS 3.0.3、機械可読補助)
-- **エンドポイント総数**: **85 本** (v1.6.1 で bootstrap-token 追加)
+- **エンドポイント総数**: **88 本** (v1.6.1 で #85 bootstrap-token、v1.3 (2026-12-31) で #86-88 ブロックリスト CRUD を追加)
 
 ### 主な利用例
 
@@ -203,7 +203,7 @@ AI GM Bearer (`write` スコープで `pl_proxy` を含まない) は所有権�
 
 ## 4. 全エンドポイント一覧
 
-**全 84 本** を機能別に 11 カテゴリに分類。各行の [#N] リンクから詳細仕様 (Phase 1〜4 の MD) へ飛べます。
+**全 88 本** (v1.6.1 で #85 bootstrap-token、v1.3 で #86-88 ブロック CRUD 追加) を機能別に 11 カテゴリに分類。各行の [#N] リンクから詳細仕様 (Phase 1〜4 の MD) へ飛べます。
 
 ### 4-1. ユーティリティ + 認証 (認証不要 / Bearer)
 
@@ -235,6 +235,9 @@ AI GM Bearer (`write` スコープで `pl_proxy` を含まない) は所有権�
 | DELETE | `/host/rooms/{room_id}/tokens/{token_id}` | トークン失効 — [#13](endpoints-phase1.md#13-delete-hostroomsroom_idtokenstoken_id) |
 | POST | `/host/rooms/{room_id}/gm-pause` | API 書込の一時停止トグル — [#14](endpoints-phase1.md#14-post-hostroomsroom_idgm-pause) |
 | GET | `/host/rooms/{room_id}/audit-log` | 監査ログ閲覧 — [#15](endpoints-phase1.md#15-get-hostroomsroom_idaudit-logsinceiso8601limitn) |
+| GET | `/host/rooms/{room_id}/blocks` | **ブロックリスト一覧** (v1.3 追加) — [#87](endpoints-phase4.md#87-get-hostroomsroom_idblocks-v13-追加ブロックリスト一覧) |
+| POST | `/host/rooms/{room_id}/blocks` | **IP/PID/app_id をブロック追加** (v1.3 追加) — [#86](endpoints-phase4.md#86-post-hostroomsroom_idblocks-v13-追加ブロックリスト追加) |
+| DELETE | `/host/rooms/{room_id}/blocks/{scope}/{value}` | **ブロック解除** (v1.3 追加) — [#88](endpoints-phase4.md#88-delete-hostroomsroom_idblocksscopevalue-v13-追加ブロック解除) |
 
 ### 4-4. API 動作状態 (Bearer)
 
@@ -721,14 +724,23 @@ TRPG 進行上「全員で判定」など複数ユーザー同時ロールは頻
 | [endpoints-phase1.md](endpoints-phase1.md) | #1-19 ユーティリティ / リソース / ホスト / gm-status / state / messages GET | 19 |
 | [endpoints-phase2.md](endpoints-phase2.md) | #20-45 messages POST / dice / counter / character / board/background / decks / sidecar / roll-requests / chapter | 26 |
 | [endpoints-phase3.md](endpoints-phase3.md) | #46-63 declarations / initiative / handouts / tokens | 18 |
-| [endpoints-phase4.md](endpoints-phase4.md) | #64-84 safety-pause / board-slots / room-config / gm_store / settings / characters list / board / events | 21 |
+| [endpoints-phase4.md](endpoints-phase4.md) | #64-84 safety-pause / board-slots / room-config / gm_store / settings / characters list / board / events / **#85 bootstrap-token** / **#86-88 blocks CRUD** | 25 |
 
-**合計 84 エンドポイント**。詳細はまず上の [§4 全エンドポイント一覧](#4-全エンドポイント一覧) から該当行の `[#N]` リンクをクリックしてください。
+**合計 88 エンドポイント**。詳細はまず上の [§4 全エンドポイント一覧](#4-全エンドポイント一覧) から該当行の `[#N]` リンクをクリックしてください。
 
 ---
 
 ## 14. 変更履歴
 
+- **1.6.1 追補 (2026-12-31)**: v1.3 相当の拡張 (エンドポイント総数 85 → 88)
+  - **bootstrap-token (#85) v1.2**: participant 必須チェック撤廃 (常時ブラウザ入室前提が連携価値を損なう設計欠陥と判断、ぽん太＠番頭決定)
+  - **bootstrap-token (#85) v1.3**: `app_id` パラメータ追加 (アプリ発行元の一意識別子)、label 自動生成廃止
+  - **tokens レスポンス v1.3**: `app_id` / `issued_client_ip` / `last_used_client_ip` の 3 列追加 (悪戯検知・流出兆候の可視化)
+  - **ブロックリスト CRUD (#86-88) 新設**: IP / principal_id / app_id 単位の排斥機能。入室経路 (`roomin.php`) + Bearer 発行 (`#85`) + Bearer 使用 (`api_auth.php`) の 3 層で判定、排斥時は対象トークン自動失効 + 入室中キック + システムメッセージ投稿 (ctyp=4) + audit_log
+  - **403 forbidden_blocked 追加**: ブロック済みの IP/PID/app_id が bootstrap-token/API 使用した時のエラー
+  - **チャット種別「システム」(ctyp=4) 新設**: 入退室などサーバ自動投稿を専用種別に分離、ユーザー発言と区別
+  - **/messages + /dice に channel → ctyp マッピング**: `channel: main/chat/observer` が data.xml の `<ctyp>1/2/3` に正しく反映される (以前 /messages は常に ctyp=0、/dice は channel パラメータ自体が無く常に ctyp=1 固定だった)
+  - **/dice に `channel` パラメータ新規追加** (既定 main、後方互換)
 - **1.6.0 (2026-12-29)**: 初版公開 (Phase 1 〜 Phase 3.9 を一括公開、全 84 エンドポイント)
   - `/resources/rooms` 追加 (本ルームサーバのルーム一覧)
   - 連続ダイスロール silent drop バグ修正
