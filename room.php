@@ -82,7 +82,7 @@
                     <span id="setting_block_tab1" class="lt_t_tab_actived" onClick="pushSettingTab(1)">共通</span>
                     <span id="setting_block_tab2" onClick="pushSettingTab(2)">個別</span>
                     <span id="setting_block_tab3" onClick="pushSettingTab(3)">カード</span>
-                    <span id="setting_block_tab4" onClick="pushSettingTab(4)" style="display:none;">AI GM</span>
+                    <span id="setting_block_tab4" onClick="pushSettingTab(4)" style="display:none;">外部連携</span>
                     <span id="setting_block_tab5" onClick="pushSettingTab(5)">ヘルプ</span>
                 </div>
                 <div id="setting_block1" class="tab_block">

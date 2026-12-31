@@ -6,12 +6,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?=$global_page_title;?></title>
 <link rel="stylesheet" type="text/css" href="<?=URL_ROOT;?>css/common.css?2026103102">
-<link rel="stylesheet" type="text/css" href="<?=URL_ROOT;?>css/pc.css?2026123102">
+<link rel="stylesheet" type="text/css" href="<?=URL_ROOT;?>css/pc.css?2026123103">
 <script type="text/javascript" charset="UTF-8" src="<?=URL_ROOT;?>js/dom.js?2026103104"></script>
 <script type="text/javascript" charset="UTF-8" src="<?=URL_ROOT;?>js/draggable.js?2026103104"></script>
 <script type="text/javascript" charset="UTF-8" src="<?=URL_ROOT;?>js/const.js?2026122916"></script>
 <script type="text/javascript" charset="UTF-8" src="<?=URL_ROOT;?>js/ai_gm_errors.js?2026122912"></script>
-<script type="text/javascript" charset="UTF-8" src="<?=URL_ROOT;?>js/ai_gm_panel.js?2026123102"></script>
+<script type="text/javascript" charset="UTF-8" src="<?=URL_ROOT;?>js/ai_gm_panel.js?2026123103"></script>
 <script type="text/javascript" charset="UTF-8" src="<?=URL_ROOT;?>js/ai_gm_roll_request.js?2026122801"></script>
 <script type="text/javascript" charset="UTF-8" src="<?=URL_ROOT;?>js/ai_gm_chapter.js?2026122801"></script>
 <script type="text/javascript" charset="UTF-8" src="<?=URL_ROOT;?>js/ai_gm_declaration.js?2026122908"></script>

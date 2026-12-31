@@ -2210,9 +2210,18 @@ AI GM 設定タブ内レイアウト
   受けると 50 文字超も) ので table-layout:fixed + word-break で折り返す。
 ////////////////////////////////////////////////////////////////*/
 #ai_gm_panel_root {
-    max-height: 420px;
+    max-height: 480px;
     overflow-y: auto;
     padding-right: 4px; /* スクロールバー分の余白 */
+}
+/* 「開発者向け: 手動発行」セクションの折りたたみ装飾 (details/summary) */
+#ai_gm_panel_issue details > summary {
+    outline: none;
+    padding: 2px 0;
+}
+#ai_gm_panel_issue details[open] > summary {
+    color: #333;
+    font-weight: bold;
 }
 #ai_gm_token_list {
     width: 100%;

@@ -84,6 +84,7 @@ PL は何もせず、ホストだけに「AI GM」タブが見える。
         var btnPause = document.getElementById('ai_gm_btn_pause');
         var btnResume = document.getElementById('ai_gm_btn_resume');
         var tokensBlock = document.getElementById('ai_gm_panel_tokens');
+        var issueBlock = document.getElementById('ai_gm_panel_issue');
 
         if (stateEl) stateEl.textContent = state.enabled
             ? (state.paused ? '一時停止中' : '有効 (稼働中)')
@@ -96,6 +97,7 @@ PL は何もせず、ホストだけに「AI GM」タブが見える。
         if (btnPause)   btnPause.style.display   = (state.enabled && !state.paused) ? '' : 'none';
         if (btnResume)  btnResume.style.display  = (state.enabled && state.paused)  ? '' : 'none';
         if (tokensBlock) tokensBlock.style.display = state.enabled ? '' : 'none';
+        if (issueBlock)  issueBlock.style.display  = state.enabled ? '' : 'none';
     }
 
     // ---------- 有効化 ----------

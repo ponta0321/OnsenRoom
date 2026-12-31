@@ -938,9 +938,17 @@ comment_space
 AI GM 設定タブ内レイアウト (SP 用、pc.css と同方針で高さを狭める)
 ////////////////////////////////////////////////////////////////*/
 #ai_gm_panel_root {
-    max-height: 60vh;
+    max-height: 65vh;
     overflow-y: auto;
     padding-right: 4px;
+}
+#ai_gm_panel_issue details > summary {
+    outline: none;
+    padding: 2px 0;
+}
+#ai_gm_panel_issue details[open] > summary {
+    color: #333;
+    font-weight: bold;
 }
 #ai_gm_token_list {
     width: 100%;
