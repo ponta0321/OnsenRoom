@@ -81,7 +81,10 @@ function ai_gm_require_auth(array $required_scopes = []) {
     $token = ai_gm_extract_bearer_token();
     if ($token === null) {
         if (function_exists('ai_gm_debug')) ai_gm_debug('auth.no_bearer', ['required' => $required_scopes]);
-        ai_gm_error(401, 'unauthorized', 'Bearer token required');
+        ai_gm_error(401, 'unauthorized', 'Bearer token required', [
+            'reason'  => 'no_bearer_header',
+            'hint_ja' => 'Authorization: Bearer <token> ヘッダがリクエストに含まれていません。トークンは POST /auth/bootstrap-token の応答 (token フィールド) またはホスト UI の「AI GM」タブ → 新規トークン発行で取得してください。',
+        ]);
     }
 
     $pdo = ai_gm_meta_db();
@@ -91,15 +94,27 @@ function ai_gm_require_auth(array $required_scopes = []) {
 
     if (!$record) {
         if (function_exists('ai_gm_warn')) ai_gm_warn('auth.token_not_found', ['token_head' => substr($token, 0, 8)]);
-        ai_gm_error(401, 'unauthorized', 'Token not found');
+        ai_gm_error(401, 'unauthorized', 'Token not found', [
+            'reason'  => 'token_not_in_db',
+            'hint_ja' => 'そのトークンはサーバに登録されていません。考えられる原因: (1) トークン文字列のタイポ、(2) トークンが別サーバ (ドメイン) で発行された、(3) 既にホストが UI から削除した。POST /auth/bootstrap-token で再発行するか、ホストに新規発行を依頼してください。',
+        ]);
     }
     if (!empty($record['revoked_at'])) {
         if (function_exists('ai_gm_info')) ai_gm_info('auth.token_revoked', ['token_id' => $record['token_id']]);
-        ai_gm_error(401, 'unauthorized', 'Token revoked');
+        ai_gm_error(401, 'unauthorized', 'Token revoked', [
+            'reason'     => 'token_revoked',
+            'revoked_at' => $record['revoked_at'],
+            'hint_ja'    => 'このトークンはホストによって (または AI GM 連携無効化操作で) 失効されています。POST /auth/bootstrap-token で再発行するか、ホストに新規発行を依頼してください。',
+        ]);
     }
     if (strtotime($record['expires_at']) < time()) {
         if (function_exists('ai_gm_info')) ai_gm_info('auth.token_expired', ['token_id' => $record['token_id']]);
-        ai_gm_error(401, 'unauthorized', 'Token expired');
+        ai_gm_error(401, 'unauthorized', 'Token expired', [
+            'reason'     => 'token_expired',
+            'expires_at' => $record['expires_at'],
+            'now'        => date('c'),
+            'hint_ja'    => 'トークンの有効期限 (' . $record['expires_at'] . ') が切れています。POST /auth/bootstrap-token で再発行してください (ttl_hours で有効期限を指定可、最大 48 時間)。長期セッションの場合は期限前に自動再発行する実装を推奨。',
+        ]);
     }
 
     $granted = array_map('trim', explode(',', $record['scopes']));
@@ -110,7 +125,12 @@ function ai_gm_require_auth(array $required_scopes = []) {
             ]);
             ai_gm_error(403, 'forbidden_scope',
                 "Required scope '$need' not granted",
-                ['required' => $required_scopes, 'granted' => $granted]
+                [
+                    'required'      => $required_scopes,
+                    'granted'       => $granted,
+                    'missing_scope' => $need,
+                    'hint_ja'       => 'このエンドポイントには "' . $need . '" スコープが必要ですが、トークンに含まれていません (付与済: ' . implode(',', $granted) . ')。POST /auth/bootstrap-token で scopes に "' . $need . '" を含めて再発行してください。',
+                ]
             );
         }
     }

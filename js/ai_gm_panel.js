@@ -16,9 +16,10 @@ PL は何もせず、ホストだけに「AI GM」タブが見える。
               && CONST_PRINCIPAL_ID === CONST_ROOM_CREATOR;
 
     // ホストのみ AI GM パネルを見せる (PC 版はタブ、SP 版は折りたたみ wrapper)
+    // タブ配置: 共通1 / 個別2 / カード3 / AI GM 4 / ヘルプ5 (2026-12-29 再構成)
     window.addEventListener('DOMContentLoaded', function(){
         if (!isHost) return;
-        var tab = document.getElementById('setting_block_tab6');
+        var tab = document.getElementById('setting_block_tab4');
         if (tab) tab.style.display = '';
         var sp_wrapper = document.getElementById('ai_gm_sp_wrapper');
         if (sp_wrapper) sp_wrapper.style.display = '';

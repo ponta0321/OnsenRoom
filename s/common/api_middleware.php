@@ -52,7 +52,11 @@ function ai_gm_check_paused($room_id, $method, $path) {
 
     if ($paused && !ai_gm_is_allowed_while_paused($method, $path)) {
         ai_gm_error(423, 'gm_paused',
-            'AI GM is paused by host. Resume to continue writing.'
+            'AI GM is paused by host. Resume to continue writing.',
+            [
+                'hint_ja'          => 'このルームの AI GM API 書込は現在一時停止中です。原因は 2 種類: (1) ホストが設定ウィンドウ → AI GM タブ → 「一時停止」トグルを ON にした、(2) 参加者が X カード (セーフティ一時停止) を発動した。読取系 (GET) は停止中も使えます。解除はホスト or 発動者本人の操作で行われます。GET /rooms/{id}/safety-pause で状態確認可。',
+                'allowed_methods'  => 'GET 全般 / POST gm-status / GET|POST|DELETE safety-pause はホワイトリスト対象 (停止中も可)',
+            ]
         );
     }
 }
@@ -93,7 +97,12 @@ function ai_gm_check_rate_limit($room_id, $bucket) {
             header('Retry-After: 1');
             ai_gm_error(429, 'rate_limited',
                 "Rate limit exceeded ($limit_per_sec per sec)",
-                ['retry_after' => 1]
+                [
+                    'retry_after'     => 1,
+                    'bucket'          => $bucket,
+                    'limit_per_sec'   => $limit_per_sec,
+                    'hint_ja'         => "ルーム単位の " . $bucket . " レート制限 (" . $limit_per_sec . " 回/秒) を超過しました。1 秒待ってから再試行してください。頻繁に発生する場合は呼出間隔の調整や、イベント購読 (GET /events?wait_seconds=25 ロングポーリング) への切替を検討してください。",
+                ]
             );
         }
 
@@ -129,7 +138,11 @@ function ai_gm_check_idempotency($room_id, $method, $path) {
 
     // 簡易サニタイズ (英数 + ハイフン + アンダースコア、最大 128 文字)
     if (!preg_match('/^[A-Za-z0-9._\-]{1,128}$/', $key)) {
-        ai_gm_error(400, 'validation_error', 'Invalid Idempotency-Key format');
+        ai_gm_error(400, 'validation_error', 'Invalid Idempotency-Key format', [
+            'field'       => 'Idempotency-Key (header)',
+            'constraint'  => '^[A-Za-z0-9._\-]{1,128}$ (英数字 + . _ - 、1〜128 文字)',
+            'hint_ja'     => 'Idempotency-Key ヘッダの形式が不正です。UUID (例: 550e8400-e29b-41d4-a716-446655440000) を推奨します。',
+        ]);
     }
 
     try {
@@ -145,7 +158,12 @@ function ai_gm_check_idempotency($room_id, $method, $path) {
         if ($hit) {
             if ($hit['method'] !== $method || $hit['path'] !== $path) {
                 ai_gm_error(409, 'idempotency_conflict',
-                    'Idempotency-Key reused with different method/path'
+                    'Idempotency-Key reused with different method/path',
+                    [
+                        'previous' => ['method' => $hit['method'], 'path' => $hit['path']],
+                        'current'  => ['method' => $method, 'path' => $path],
+                        'hint_ja'  => 'Idempotency-Key は過去 24 時間に別の method/path で使用済みです。各リクエストでユニークなキー (UUID 等) を生成してください。',
+                    ]
                 );
             }
             // 前回応答をそのまま返す

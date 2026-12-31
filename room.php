@@ -82,9 +82,8 @@
                     <span id="setting_block_tab1" class="lt_t_tab_actived" onClick="pushSettingTab(1)">共通</span>
                     <span id="setting_block_tab2" onClick="pushSettingTab(2)">個別</span>
                     <span id="setting_block_tab3" onClick="pushSettingTab(3)">カード</span>
-                    <span id="setting_block_tab4" onClick="pushSettingTab(4)">URL</span>
+                    <span id="setting_block_tab4" onClick="pushSettingTab(4)" style="display:none;">AI GM</span>
                     <span id="setting_block_tab5" onClick="pushSettingTab(5)">ヘルプ</span>
-                    <span id="setting_block_tab6" onClick="pushSettingTab(6)" style="display:none;">AI GM</span>
                 </div>
                 <div id="setting_block1" class="tab_block">
                     <?php require(DIR_ROOT.'s/views/roomsetting.php');?>
@@ -100,13 +99,10 @@
                     <?php require(DIR_ROOT.'s/views/roomcardset.php');?>
                 </div>
                 <div id="setting_block4" class="tab_block" style="display:none;">
-                    <?php require(DIR_ROOT.'s/views/roomurl.php');?>
+                    <?php if(file_exists(DIR_ROOT.'s/views/ai_gm_panel.php')){ require(DIR_ROOT.'s/views/ai_gm_panel.php'); } ?>
                 </div>
                 <div id="setting_block5" class="tab_block" style="display:none;">
                     <?php require(DIR_ROOT.'s/views/roomhelp.php');?>
-                </div>
-                <div id="setting_block6" class="tab_block" style="display:none;">
-                    <?php if(file_exists(DIR_ROOT.'s/views/ai_gm_panel.php')){ require(DIR_ROOT.'s/views/ai_gm_panel.php'); } ?>
                 </div>
             </div>
         </div>

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Onsenroom Room Operation API
-  version: 1.6.0
+  version: 1.6.1
   description: |
     オンセンルームのルーム操作 API (REST / HTTPS JSON)。
 
@@ -19,8 +19,8 @@ info:
     認証方式: `Authorization: Bearer <token>`。
     スコープは read / write / pl_proxy / gm_store / app の 5 種 (app は予約)。
 
-    **注意**: 本 YAML は OAS 3.0.3 の抜粋版 (主要 37 パス)。
-    全 84 エンドポイントの完全仕様 (全フィールド型・エラー・副作用・curl 例) は
+    **注意**: 本 YAML は OAS 3.0.3 定義。v1.6.1 で実装 API #1-85 を全網羅 (85 パス)。
+    各エンドポイントの詳細 (全フィールド型・エラー・副作用・curl 例・detail.hint_ja) は
     README.md と docs/api/endpoints-phase1〜4.md を参照してください。
     OpenAPI 定義はツール (Swagger UI / Postman / 自動生成クライアント 等) 向けの機械可読補助。
 servers:
@@ -254,6 +254,27 @@ paths:
               schema: { $ref: '#/components/schemas/DiceResult' }
 
   /rooms/{room_id}/roll-requests:
+    get:
+      tags: [dice]
+      summary: 判定要求一覧 (status/target でフィルタ可)
+      security: [{ BearerAuth: [read] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - name: status
+          in: query
+          schema: { type: string, enum: [pending, answered, canceled] }
+        - name: target_participant_id
+          in: query
+          schema: { type: string }
+        - name: target_character_id
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 500, default: 100 }
+      responses:
+        '200':
+          description: "{roll_requests: [...], count}"
     post:
       tags: [dice]
       summary: PL への判定要求（Phase 3）
@@ -613,19 +634,18 @@ paths:
           description: 公開成功。handout_revealed イベント発火
 
   /rooms/{room_id}/initiative:
-    post:
+    get:
       tags: [scene]
-      summary: イニシアチブ・現在手番（Phase 3+）
-      security: [{ BearerAuth: [write] }]
+      summary: 現在のイニシアチブ状態 (ラウンド/現手番/全キャラ値)
+      description: |
+        値更新系は /initiative/set (NPC 値設定) / /initiative/next-turn (DodontoF 互換) /
+        /initiative/reset / /initiative/clear-all / /initiative/active を個別エンドポイントで利用。
+      security: [{ BearerAuth: [read] }]
       parameters:
         - $ref: '#/components/parameters/RoomId'
-      requestBody:
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/InitiativeSet' }
       responses:
         '200':
-          description: 成功
+          description: "{round, current, max, order: [{char_id, name, owner, initiative_value, is_current}, ...]}"
 
   # ============================== GM 専用保管 ==============================
 
@@ -994,6 +1014,651 @@ paths:
                   entries:
                     type: array
                     items: { $ref: '#/components/schemas/AuditLogEntry' }
+
+  # ============================== v1.1 追加: 不足エンドポイント全追従 ==============================
+  # 本セクションは実装 API #1-85 のうち、本 YAML v1.0 で未定義だった 47 本を追加する (v1.6.1 で網羅)。
+  # 完全仕様は docs/api/endpoints-phase1-4.md 参照。
+
+  # ----- ユーティリティ (認証不要 / read) -----
+
+  /ping:
+    get:
+      tags: [utility]
+      summary: サービス生存確認 (認証不要)
+      security: []
+      responses:
+        '200':
+          description: "{status: 'ok', time, service, version}"
+
+  /authed-ping:
+    get:
+      tags: [utility]
+      summary: Bearer 疎通確認
+      security: [{ BearerAuth: [read] }]
+      responses:
+        '200':
+          description: "{status: 'ok', authenticated_as: {token_id, room_id, scopes}, time}"
+
+  # ----- 接続・認証 (v1.6.1 追加) -----
+
+  /auth/bootstrap-token:
+    post:
+      tags: [auth]
+      summary: ドメイン + ルーム名 + パスワード + プレイヤーID から Bearer 発行
+      description: |
+        連携アプリの初回接続経路。ルーム名は md5 でルームハッシュに解決。
+        principal_id は既に data.xml.body.participant に登録済みが必須 (ブラウザ UI 先行入室の強制)。
+        パスワードなしルームは空文字 "" を送信すれば成功。
+        スコープは read/write/gm_store のみ (pl_proxy/app は silent drop)。
+        2 軸レート制限あり (ルーム 10/時 + IP 20/時、成功時カウンタリセット)。
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [room_name, room_password, principal_id]
+              properties:
+                room_name: { type: string, pattern: "^[a-zA-Z0-9_\\-]{1,64}$" }
+                room_password: { type: string, description: "空文字可 (パスワードなしルーム対応)。非空時は英数字のみ、1-128 文字" }
+                principal_id: { type: string, pattern: "^[a-zA-Z0-9]+$" }
+                scopes:
+                  type: array
+                  items: { type: string, enum: [read, write, gm_store] }
+                ttl_hours: { type: integer, minimum: 1, maximum: 48, default: 12 }
+                label: { type: string, maxLength: 100 }
+      responses:
+        '201':
+          description: "{token_id, token, room_id, scopes, expires_at, label}"
+        '401':
+          description: invalid_credentials (ルーム名未存在 or パスワード不一致、enum 対策で同一 response)
+        '403':
+          description: ai_gm_not_enabled / principal_not_participant
+        '423':
+          description: tour_room (見学専用ルーム + 書込スコープ要求)
+        '429':
+          description: "rate_limited (Retry-After: 3600)"
+
+  # ----- キャラクタータグ -----
+
+  /rooms/{room_id}/characters/{character_id}/tags:
+    get:
+      tags: [characters]
+      summary: タグ検索
+      security: [{ BearerAuth: [read] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - $ref: '#/components/parameters/CharacterId'
+        - name: name
+          in: query
+          schema: { type: string }
+        - name: match
+          in: query
+          schema: { type: string, enum: [exact, normalized], default: exact }
+        - name: scope
+          in: query
+          schema: { type: string, enum: [any, detail_a, detail_b, detail_c], default: any }
+      responses:
+        '200':
+          description: "{tags: [{actual_name, normalized, value, field}, ...], count}"
+    post:
+      tags: [characters]
+      summary: タグ操作 (set_value/delta/add/remove)
+      security: [{ BearerAuth: [write] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - $ref: '#/components/parameters/CharacterId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [op, tag_name]
+              properties:
+                op: { type: string, enum: [set_value, delta, add, remove] }
+                tag_name: { type: string }
+                value: { }
+                delta: { type: number }
+                scope: { type: string, enum: [any, detail_a, detail_b, detail_c], default: any }
+                match: { type: string, enum: [exact, normalized], default: exact }
+                target: { description: "single|all|first|last|非負整数、既定 single" }
+                reason: { type: string, maxLength: 200 }
+      responses:
+        '200':
+          description: "{op, tag_name, records: [...], seq}"
+        '403':
+          description: forbidden_owner (pl_proxy で他人キャラ)
+        '409':
+          description: tag_ambiguous / tag_already_exists
+
+  /rooms/{room_id}/characters/{character_id}/detail:
+    patch:
+      tags: [characters]
+      summary: 詳細 A/B/C の自由テキスト部分更新 (replace/splice/append)
+      security: [{ BearerAuth: [write] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - $ref: '#/components/parameters/CharacterId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [field, op]
+              properties:
+                field: { type: string, enum: [detail_a, detail_b, detail_c] }
+                op: { type: string, enum: [replace, splice, append] }
+                find: { type: string }
+                replace: { type: string }
+                expected_count: { type: integer, default: 1 }
+                offset: { type: integer, minimum: 0 }
+                length: { type: integer, minimum: 0 }
+                text: { type: string }
+      responses:
+        '200':
+          description: "{field, op, summary, new_length, seq}"
+        '404':
+          description: find_not_found
+        '409':
+          description: find_count_mismatch
+
+  /rooms/{room_id}/characters/{character_id}/stand:
+    post:
+      tags: [characters]
+      summary: 立ち絵スロット切替 (stand0/1/2)
+      security: [{ BearerAuth: [write] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - $ref: '#/components/parameters/CharacterId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [stand_pos]
+              properties:
+                stand_pos: { type: integer, enum: [0, 1, 2] }
+                clear: { type: boolean, default: false }
+                stand_img: { type: integer, minimum: 0 }
+                say_man: { type: string, maxLength: 40 }
+      responses:
+        '200':
+          description: "{stand_pos, clear, stand_img, image_file, say_man, width, height, etm, seq}"
+        '404':
+          description: stand_list_empty / stand_img_out_of_range / stand_image_file_missing
+
+  /rooms/{room_id}/characters/{character_id}/image:
+    post:
+      tags: [characters]
+      summary: キャラ基本画像を base64 アップロードで差し替え
+      security: [{ BearerAuth: [write] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - $ref: '#/components/parameters/CharacterId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [image_base64]
+              properties:
+                image_base64: { type: string, description: "data URL も可" }
+                mime: { type: string }
+      responses:
+        '200':
+          description: "{character_id, image_file, image_url, mime, size, before_image, seq}"
+        '413':
+          description: payload_too_large (1MB 上限)
+
+  # ----- ボード背景 -----
+
+  /rooms/{room_id}/board/background:
+    post:
+      tags: [board]
+      summary: ボード背景画像を base64 アップロード (既存 uploadbgi.php 相当)
+      security: [{ BearerAuth: [write] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [image_base64]
+              properties:
+                image_base64: { type: string }
+                mime: { type: string }
+                sync_board_size: { type: boolean, default: true }
+                metadata: { type: object, description: "サイドカー JSON 同時作成 (format_version, kind 必須)" }
+      responses:
+        '200':
+          description: "{image_file, image_url, mime, size, before_image, board_changed, metadata_written, seq}"
+
+  # ----- カード -----
+
+  /rooms/{room_id}/decks:
+    get:
+      tags: [cards]
+      summary: 4 つのカードセット概要一覧
+      security: [{ BearerAuth: [read] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      responses:
+        '200':
+          description: "{decks: [{cardset_no, present, id, title, url, imagesheet, card_count, distribution}]}"
+
+  /rooms/{room_id}/decks/{cardset_no}:
+    get:
+      tags: [cards]
+      summary: デッキ 1 セット詳細 (可視性フィルタ適用)
+      security: [{ BearerAuth: [read] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - name: cardset_no
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1, maximum: 4 }
+        - name: viewer
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: "{cardset_no, id, title, url, imagesheet, card_count, cards: [...], viewer}"
+
+  /rooms/{room_id}/decks/{cardset_no}/cards:
+    get:
+      tags: [cards]
+      summary: カード検索 (location フィルタ)
+      security: [{ BearerAuth: [read] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - name: cardset_no
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1, maximum: 4 }
+        - name: location
+          in: query
+          schema: { type: string, description: "_0=山札 / _1=捨札 / _2=場 / <pid>=手札" }
+        - name: viewer
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: "{cardset_no, count, cards: [...]}"
+
+  /rooms/{room_id}/decks/{cardset_no}/actions:
+    post:
+      tags: [cards]
+      summary: 既存 putcardevent.php の全 19 event をラップ
+      security: [{ BearerAuth: [write] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - name: cardset_no
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1, maximum: 4 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [event, card_id]
+              properties:
+                event:
+                  type: string
+                  enum: [cdrm_draw_1t, cdrm_draw_c1, cdrm_put_1t, cdrm_put_c1, cdrm_drop_1t, cdrm_drop_ab, cdrm_drop_c1, cdrm_donate_1t, cdrm_back_1b, cdrm_back_ab, cdrm_back_c1, cdrm_shuffle, cdrm_public, cdrm_private, cdrm_hide, cdrm_front, cdrm_right, cdrm_left, cdrm_reverse]
+                card_id: { type: string, description: "shuffle 時は card_stock or discard_stock" }
+                param: { type: string, description: "event によって必須 (donate/draw_c1 等)" }
+      responses:
+        '200':
+          description: "{cardset_no, event, card_id, param, base_card, seq}"
+        '409':
+          description: card_action_failed
+
+  # ----- マップ・サイドカー -----
+
+  /rooms/{room_id}/mapchip:
+    get:
+      tags: [sidecar]
+      summary: マップチップ画像 URL + サイドカー JSON
+      security: [{ BearerAuth: [read] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      responses:
+        '200':
+          description: "{image_url, image_path_local, metadata, source: room|default}"
+        '404':
+          description: mapchip_not_configured
+
+  /rooms/{room_id}/map:
+    get:
+      tags: [sidecar]
+      summary: 背景 + マップチップ + 寸法 + サイドカーを一括取得
+      security: [{ BearerAuth: [read] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      responses:
+        '200':
+          description: "{board: {background_url, metadata, board_width, board_height, cell_px}, mapchip: {image_url, metadata, source}}"
+
+  /rooms/{room_id}/map/cell:
+    get:
+      tags: [sidecar]
+      summary: 指定セル (x,y) の regions と features
+      security: [{ BearerAuth: [read] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - name: x
+          in: query
+          required: true
+          schema: { type: integer, minimum: 0, maximum: 999 }
+        - name: y
+          in: query
+          required: true
+          schema: { type: integer, minimum: 0, maximum: 999 }
+      responses:
+        '200':
+          description: "{cell, in_bounds, regions: [...], features: [...]}"
+        '404':
+          description: mapsheet_not_available
+        '422':
+          description: wrong_sidecar_kind
+
+  /rooms/{room_id}/sidecar:
+    put:
+      tags: [sidecar]
+      summary: サイドカー JSON 全置換
+      security: [{ BearerAuth: [write] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - name: image
+          in: query
+          required: true
+          schema: { type: string, maxLength: 1024 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [format_version, kind]
+              properties:
+                format_version: { type: integer }
+                kind: { type: string }
+      responses:
+        '200':
+          description: "{metadata_written, image, bytes, kind, seq}"
+        '413':
+          description: metadata_too_large (1MB 上限)
+
+  # ----- 判定要求 (拡張) -----
+
+  /rooms/{room_id}/roll-requests/{req_id}:
+    get:
+      tags: [roll-requests]
+      summary: 判定要求 1 件取得
+      security: [{ BearerAuth: [read] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - name: req_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: 判定要求レコード
+        '404':
+          description: not_found
+
+  /rooms/{room_id}/roll-requests/{req_id}/answer:
+    post:
+      tags: [roll-requests]
+      summary: PL のダイス結果を記録 (pending → answered)
+      security: [{ BearerAuth: [write] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - name: req_id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [answer_text]
+              properties:
+                answer_text: { type: string, maxLength: 500 }
+                answer_success: { type: boolean }
+                answer_dice_id: { type: string }
+      responses:
+        '200':
+          description: 更新後レコード
+        '409':
+          description: invalid_state (既に answered/canceled)
+
+  /rooms/{room_id}/roll-requests/{req_id}/cancel:
+    post:
+      tags: [roll-requests]
+      summary: 判定要求を取り下げ
+      security: [{ BearerAuth: [write] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - name: req_id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, maxLength: 200 }
+      responses:
+        '200':
+          description: 更新後レコード (status=canceled)
+
+  # ----- 章 -----
+
+  /rooms/{room_id}/chapter:
+    get:
+      tags: [scene]
+      summary: 現在の章を取得
+      security: [{ BearerAuth: [read] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      responses:
+        '200':
+          description: "{chapter: {chapter_id, title, summary, started_at, started_by} or null, version, updated_at}"
+    post:
+      tags: [scene]
+      summary: 現章を宣言 (上書き)
+      security: [{ BearerAuth: [write] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title: { type: string, minLength: 1, maxLength: 100 }
+                summary: { type: string, maxLength: 2000 }
+      responses:
+        '200':
+          description: "{chapter, version, seq}"
+    delete:
+      tags: [scene]
+      summary: 現章をクリア
+      security: [{ BearerAuth: [write] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      responses:
+        '200':
+          description: "{cleared, seq}"
+
+  # ----- 宣言完了 -----
+
+  /rooms/{room_id}/declarations:
+    get:
+      tags: [scene]
+      summary: 全キャラの行動宣言完了状態
+      security: [{ BearerAuth: [read] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      responses:
+        '200':
+          description: "{characters: {char_id: {done, done_at, owner}, ...}, done_count, total, version, updated_at}"
+
+  /rooms/{room_id}/declarations/reset-all:
+    post:
+      tags: [scene]
+      summary: 全キャラの宣言完了状態をリセット
+      security: [{ BearerAuth: [write] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      responses:
+        '200':
+          description: "{reset, version, seq}"
+
+  # ----- イニシアチブ (拡張) -----
+
+  /rooms/{room_id}/initiative/next-turn:
+    post:
+      tags: [scene]
+      summary: 次手番へ進行 (DodontoF RoundTimer.next 互換)
+      security: [{ BearerAuth: [write] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      responses:
+        '200':
+          description: "{round, current, seq}"
+        '422':
+          description: no_participants
+
+  /rooms/{room_id}/initiative/reset:
+    post:
+      tags: [scene]
+      summary: ラウンドを 1 に戻す (値は保持)
+      security: [{ BearerAuth: [write] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      responses:
+        '200':
+          description: "{round: 1, current, seq}"
+
+  /rooms/{room_id}/initiative/clear-all:
+    post:
+      tags: [scene]
+      summary: 全キャラのイニシアチブ値をクリア
+      security: [{ BearerAuth: [write] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                keep_values: { type: boolean, default: false }
+      responses:
+        '200':
+          description: "{round: 0, current: 0, keep_values, seq}"
+
+  /rooms/{room_id}/initiative/active:
+    post:
+      tags: [scene]
+      summary: 現手番を任意値 or 任意キャラにジャンプ
+      security: [{ BearerAuth: [write] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                value: { type: number }
+                character_id: { type: string }
+      responses:
+        '200':
+          description: "{round, current, seq}"
+        '404':
+          description: character_not_found
+        '422':
+          description: no_initiative_value
+
+  /rooms/{room_id}/initiative/set:
+    post:
+      tags: [scene]
+      summary: 指定キャラのイニシアチブ値を設定 (NPC 値入力等)
+      security: [{ BearerAuth: [write] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [character_id]
+              properties:
+                character_id: { type: string }
+                value: { type: number, minimum: -9999, maximum: 9999, nullable: true }
+      responses:
+        '200':
+          description: "{char_id, value, seq}"
+        '404':
+          description: character_not_found
+
+  # ----- ルーム設定 -----
+
+  /rooms/{room_id}/room-config:
+    get:
+      tags: [settings]
+      summary: ルーム共通設定を取得
+      security: [{ BearerAuth: [read] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      responses:
+        '200':
+          description: "{dicebot, board_width, board_height, grid, background_url, bgm_url, bgm_state, room_name}"
+    patch:
+      tags: [settings]
+      summary: ルーム共通設定を部分更新
+      security: [{ BearerAuth: [write] }]
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                dicebot: { type: string }
+                board_width: { type: integer, minimum: 5, maximum: 200 }
+                board_height: { type: integer, minimum: 5, maximum: 200 }
+                grid: { type: integer, minimum: 8, maximum: 128 }
+                background_url: { type: string, maxLength: 500 }
+                bgm_url: { type: string, maxLength: 500 }
+                bgm_state: { type: string, enum: [play, stop, pause] }
+                room_name: { type: string, maxLength: 100 }
+      responses:
+        '200':
+          description: "{updates: {field: {before, after}}, seq}"
 
 components:
 

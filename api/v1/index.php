@@ -51,6 +51,7 @@ require_once __DIR__ . '/../../s/common/api_token_handlers.php';
 require_once __DIR__ . '/../../s/common/api_safety_handlers.php';
 require_once __DIR__ . '/../../s/common/api_board_slot_handlers.php';
 require_once __DIR__ . '/../../s/common/api_resource_handlers.php';
+require_once __DIR__ . '/../../s/common/api_bootstrap_handlers.php';
 require_once __DIR__ . '/../../s/common/ai_gm_event_hook.php';
 
 ai_gm_debug('request.enter', ['method' => $_SERVER['REQUEST_METHOD'] ?? '?', 'uri' => $_SERVER['REQUEST_URI'] ?? '?']);
@@ -97,6 +98,11 @@ try {
             ],
             'time' => date('c'),
         ]);
+    }
+
+    // ----- Bearer 取得 API (認証不要、自己認証系) -----
+    if ($method === 'POST' && $path === '/auth/bootstrap-token') {
+        ai_gm_handle_post_bootstrap_token();
     }
 
     // ----- リソース API (サーバ共通リスト、ルーム非依存、Bearer read のみ) -----

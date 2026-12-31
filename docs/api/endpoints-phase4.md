@@ -763,12 +763,100 @@ curl -H "Authorization: Bearer $TOKEN" \
 
 ---
 
+## #85 POST /auth/bootstrap-token (v1.6.1 追加、Q-A009 対応)
+
+ドメイン + ルーム名 + 入室パスワード + principal_id から **Bearer トークンを自動発行**する認証経路。
+外部プログラム (AI GM 連携アプリ等) が、ホストの持つ最小情報だけからサーバ接続を完結できるようにする。
+
+### 認証
+- **不要** (`/ping` / `/authed-ping` 同様、自己認証系)
+- 独自の 2 軸レート制限あり (ルーム単位 10 回/時 + IP 単位 20 回/時、失敗カウントのみ、成功時カウンタリセット)
+
+### リクエストボディ
+
+| フィールド | 型 | 必須 | 制約 | 説明 |
+|---|---|---|---|---|
+| `room_name` | `string` | ○ | `^[a-zA-Z0-9_\-]{1,64}$` | ルーム名 (平文、ホストがブラウザで入室時に使った名前) |
+| `room_password` | `string` | ○ (**空文字可**) | 0〜128 文字、非空時は `^[0-9a-zA-Z]+$` | 入室パスワード (空文字 = パスワードなしルーム対応) |
+| `principal_id` | `string` | ○ | `^[a-zA-Z0-9]+$` | 利用者の participant_id (**既にブラウザ UI でそのルームに入室済み** でないと 403) |
+| `scopes` | `array<string>` | 任意 | `["read","write","gm_store"]` の部分集合 | `pl_proxy` / `app` は silent drop (エラーにしない)。既定 `["read","write","gm_store"]` |
+| `ttl_hours` | `int` | 任意 | 1〜48 (`AI_GM_TOKEN_MAX_TTL_HOURS`) | 有効期限。既定 12 |
+| `label` | `?string` | 任意 | 100 文字以内 | 管理用ラベル (推奨形式: `"bootstrap:<app_id>:<timestamp>"`) |
+
+### レスポンス `201 Created`
+
+| フィールド | 型 | 説明 |
+|---|---|---|
+| `token_id` | `string` | トークン識別子 (32 hex)。失効時に `DELETE /host/rooms/{room_id}/tokens/{token_id}` で指定 |
+| `token` | `string` | **平文 Bearer トークン** (64 hex)。この応答以外で平文は出てこない。安全に保管すること |
+| `room_id` | `string` | 解決されたルームハッシュ (`md5(room_name)`、32 hex) |
+| `scopes` | `array<string>` | 確定スコープ (silent drop 後) |
+| `expires_at` | `ISO8601` | 有効期限 |
+| `label` | `?string` | 設定ラベル (未指定時は `"bootstrap:<client_ip>:<now>"`) |
+
+### 主なエラー
+
+| HTTP | code | 条件 |
+|---|---|---|
+| 400 | `validation_error` | 必須フィールド欠落、形式不正、ttl_hours 上限超過 |
+| 401 | `invalid_credentials` | ルーム名未存在 or パスワード不一致 (**enumeration 対策で同一 response**) |
+| 403 | `ai_gm_not_enabled` | ルームで AI GM 連携が未有効化 |
+| 403 | `principal_not_participant` | `principal_id` がそのルームの `data.xml.body.participant[]` に含まれない (= ブラウザ UI 先行入室なし) |
+| 423 | `tour_room` | 見学専用ルームで書込スコープ要求 |
+| 429 | `rate_limited` | ルーム or IP 単位の失敗上限超過 (`Retry-After: 3600`、成功時カウンタリセット) |
+| 503 | `service_unavailable` | `AI_GM_RUNTIME_ENABLED=false` |
+
+### 副作用
+- `meta.sqlite.tokens` に INSERT (既存 `/host/rooms/{id}/tokens` と同じスキーマ、`issued_by_participant_id = principal_id`)
+- `meta.sqlite.bootstrap_token_attempts` に試行記録 (成功時は該当組合せ全削除 = カウンタリセット)
+- `meta.sqlite.audit_log` に `bootstrap_token_issued` / `bootstrap_token_rejected` 記録
+- 発行トークンは既存 `GET /host/rooms/{id}/tokens` で一覧表示、`DELETE .../tokens/{token_id}` で失効可能
+
+### パスワードなしルームの扱い
+- `room_password: ""` で空文字送信 → `data.xml.head.password` が空文字なら一致扱い (hash_equals)
+- **サーバ側で追加セキュリティ保証なし** (フラット権限理念、ホスト自己責任)。実セッション前にパスワード設定を推奨するかはアプリの判断
+
+### アプリ側実装ガイド (設計書 §7 準拠)
+- **パスワードは必ずメモリのみ保持**、取得後即破棄、OS 安全保管、ログ非出力
+- 公式ドメイン allowlist (`trpgonsenroom.com`, `onsenroom.jis.click`) 検証、HTTPS 必須
+- `scopes` 応答が要求と異なる場合 (silent drop 検知) は warning ログ出力
+- `expires_at` 1 時間前にアプリログ警告、期限切れ時はプレイヤー ID + パスワード + ルーム名を再入力プロンプト
+
+### curl 例
+
+```bash
+# 正常発行
+curl -X POST https://trpgonsenroom.com/api/v1/auth/bootstrap-token \
+  -H "Content-Type: application/json" \
+  -d '{"room_name":"myroom","room_password":"secretpw","principal_id":"myplayer","scopes":["read","write","gm_store"],"ttl_hours":12,"label":"bootstrap:ai-gm-app-v1:2026-12-29T22:00+09:00"}'
+# → 201 Created {"token_id":"...", "token":"...", "room_id":"...", "scopes":["read","write","gm_store"], "expires_at":"...", "label":"..."}
+
+# 未存在ルーム or パスワード不一致 (enum 対策、同一 response)
+curl -X POST https://trpgonsenroom.com/api/v1/auth/bootstrap-token \
+  -H "Content-Type: application/json" \
+  -d '{"room_name":"wrong","room_password":"x","principal_id":"myplayer"}'
+# → 401 {"code":"invalid_credentials","message":"Room name or password incorrect"}
+
+# パスワードなしルームから Bearer 取得
+curl -X POST https://trpgonsenroom.com/api/v1/auth/bootstrap-token \
+  -H "Content-Type: application/json" \
+  -d '{"room_name":"freeroom","room_password":"","principal_id":"myplayer"}'
+# → 201 Created (data.xml.head.password が空文字なら成功)
+```
+
+### 設計書
+- 完全仕様: [`document/ai_gm_integration/14_bearer_bootstrap_design.md`](../../document/ai_gm_integration/14_bearer_bootstrap_design.md) v1.1 (非公開設計書)
+- Playwright 検証: `tools/ai_gm_test/tests/api/bootstrap_token.spec.js` (10 ステップ、全 PASS)
+
+---
+
 ## 全 Phase 完了状況
 
 - Phase 1 (#1-19): 19 本 ✅
 - Phase 2 (#20-45): 26 本 ✅
 - Phase 3 (#46-63): 18 本 ✅
 - Phase 4 (#64-84): 21 本 ✅
-- **合計: 84 / 84 エンドポイント (100%)**
+- **v1.6.1 追加 (#85): bootstrap-token 1 本 ✅**
+- **合計: 85 / 85 エンドポイント**
 
 次は Phase 5: README に全エンドポイントの導線と目次を整備して全ドキュメントを統合。

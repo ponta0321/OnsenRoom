@@ -8,7 +8,7 @@
 - **プロトコル**: HTTPS JSON API
 - **認可**: Bearer トークン (ホストがルーム内 UI で発行)
 - **OpenAPI 定義**: [openapi.yaml](openapi.yaml) (OAS 3.0.3、機械可読補助)
-- **エンドポイント総数**: **84 本**
+- **エンドポイント総数**: **85 本** (v1.6.1 で bootstrap-token 追加)
 
 ### 主な利用例
 
@@ -55,6 +55,13 @@ curl https://trpgonsenroom.com/api/v1/ping
 #    発行時に表示される平文トークンを環境変数に保存
 export TOKEN='9a4f...'   # 発行時 1 回だけ表示される
 export ROOM_ID='abc123def456'  # ホスト UI に表示される
+
+# 1-alt. 代替経路 (v1.6.1+): API 連携が既に有効なルームに、ブラウザ入室済のプレイヤー ID で
+#       ドメイン + ルーム名 + パスワード から Bearer を自動取得する (連携アプリ向け、#85)
+curl -X POST https://trpgonsenroom.com/api/v1/auth/bootstrap-token \
+  -H "Content-Type: application/json" \
+  -d '{"room_name":"myroom","room_password":"secretpw","principal_id":"myplayer"}'
+# → 201 Created: {"token":"...", "room_id":"...", "scopes":[...]}
 
 # 2. Bearer 疎通確認
 curl -H "Authorization: Bearer $TOKEN" https://trpgonsenroom.com/api/v1/authed-ping
@@ -198,12 +205,13 @@ AI GM Bearer (`write` スコープで `pl_proxy` を含まない) は所有権�
 
 **全 84 本** を機能別に 11 カテゴリに分類。各行の [#N] リンクから詳細仕様 (Phase 1〜4 の MD) へ飛べます。
 
-### 4-1. ユーティリティ (認証不要 / Bearer)
+### 4-1. ユーティリティ + 認証 (認証不要 / Bearer)
 
 | Method | Path | スコープ | 用途 |
 |---|---|---|---|
 | GET | `/ping` | 不要 | サービス生存確認 — [#1](endpoints-phase1.md#1-get-ping) |
 | GET | `/authed-ping` | `read` | Bearer 疎通確認 — [#2](endpoints-phase1.md#2-get-authed-ping) |
+| POST | `/auth/bootstrap-token` | 不要 | **ドメイン + ルーム名 + パスワード + プレイヤー ID から Bearer を発行** (v1.6.1 新規) — [#85](endpoints-phase4.md#85-post-authbootstrap-token-v161-追加q-a009-対応) |
 
 ### 4-2. リソース (ルーム非依存、Bearer `read`)
 
@@ -404,8 +412,35 @@ AI GM Bearer (`write` スコープで `pl_proxy` を含まない) は所有権�
 全エラーは JSON で以下のスキーマ:
 
 ```json
-{ "code": "unauthorized", "message": "Bearer token required", "detail": null }
+{
+  "code": "unauthorized",
+  "message": "Bearer token required",
+  "detail": {
+    "reason": "no_bearer_header",
+    "hint_ja": "Authorization: Bearer <token> ヘッダがリクエストに含まれていません。トークンは POST /auth/bootstrap-token の応答 (token フィールド) またはホスト UI の「AI GM」タブ → 新規トークン発行で取得してください。"
+  }
+}
 ```
+
+### detail オブジェクトの共通フィールド (v1.6.1+)
+
+主要エラーには以下のフィールドが含まれます (全エラーではないが、ハマりやすい箇所は網羅済):
+
+| フィールド | 型 | 説明 |
+|---|---|---|
+| `hint_ja` | `string` | **日本語の解決ヒント**。アプリから利用者にそのまま表示可能 |
+| `troubleshoot` | `array<string>` | 確認手順の配列 (invalid_credentials / principal_not_participant 等) |
+| `reason` | `string` | 内部的な失敗理由 code (`no_bearer_header`, `token_expired` 等) |
+| `field` | `string` | validation_error 時、問題のフィールド名 |
+| `constraint` | `string` | validation_error 時、期待される形式 |
+| `received` | `string` | validation_error 時、受信値 (機微情報はマスク) |
+| `allowed` / `requested` / `granted` | `array<string>` | validation_error / forbidden_scope 時、選択肢の対比 |
+| `missing_scope` | `string` | forbidden_scope 時、不足スコープ |
+| `expires_at` / `revoked_at` / `now` | `ISO8601` | token_expired / token_revoked 時のタイムスタンプ |
+| `retry_after_sec` / `limit_per_sec` / `limit_per_hour` | `int` | rate_limited 時のレート情報 |
+| `bucket` / `scope` | `string` | rate_limited 時のバケット種別 (`read`/`write`、`room`/`ip`) |
+
+**アプリ側実装ガイド**: エラーハンドラでは `code` で分岐し、利用者には `detail.hint_ja` をそのまま表示、デバッグには `detail.troubleshoot` / `reason` / `field` 等を活用するのが推奨パターンです。
 
 | HTTP | code | 典型的な原因 |
 |---|---|---|
