@@ -43,7 +43,10 @@ CONST_PRINCIPAL_ID === CONST_ROOM_CREATOR の時のみタブ自体を表示。
 
     <!-- ─── セクション 2: 発行済みトークン一覧 ─── -->
     <div id="ai_gm_panel_tokens" class="room_setting_box" style="margin-top:8px;display:none;">
-        <p><label>発行済みトークン</label></p>
+        <p style="display:flex;align-items:center;justify-content:space-between;margin:0;">
+            <label>発行済みトークン</label>
+            <button type="button" id="ai_gm_btn_refresh_tokens" onclick="aiGmRefreshTokenList()" style="padding:2px 8px;font-size:10px;" title="サーバ最新状態を取り直す (別端末で発行/失効した分を反映)">🔄 更新</button>
+        </p>
         <p style="font-size:10px;color:#666;margin:4px 0 6px;">
             連携アプリやツールが発行したトークンの一覧です。身に覚えのないアプリや、
             発行元 IP と最終使用 IP が異なるトークン (⚠ 表示) は即時失効してください。

@@ -369,6 +369,11 @@ function pushSettingTab(tab_key){
             blk.style.display="none";
         }
     }
+    // タブ 4 (外部連携) を開いた瞬間、サーバ最新状態を取り直す。
+    // 別端末や連携アプリが bootstrap-token で発行した分も即時反映させる狙い。
+    if(tab_key==4 && typeof window.aiGmRefreshStatus==="function"){
+        try { window.aiGmRefreshStatus(); } catch(e){}
+    }
 }
 function setDefaultPositionPUW(boot_flag){
     if(boot_flag==true){
