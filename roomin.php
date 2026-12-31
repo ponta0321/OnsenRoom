@@ -187,13 +187,27 @@ if($exfilelock->flock($room_dir)){
 	}elseif(!empty($_POST['room_pass'])){
 		$room_pass=$_POST['room_pass'];
 	}
-	if(($xml->head->password!=$room_pass)&&($observer_flag!=1)){
+	// AI GM 有効ルームでは data.xml <password/> が空化され、実パスワードは
+	// room_auth.php に退避される (§5.1 秘匿分離)。room_auth.php を優先参照。
+	$effective_room_password = (string)$xml->head->password;
+	if (file_exists(DIR_ROOT.'s/common/ai_gm_room_auth.php')) {
+		require_once DIR_ROOT.'s/common/ai_gm_room_auth.php';
+		if (function_exists('ai_gm_room_auth_load_password')) {
+			$stored = ai_gm_room_auth_load_password($room_dir);
+			if ($stored !== null) {
+				$effective_room_password = $stored;
+			}
+		}
+	}
+	if(($effective_room_password!=$room_pass)&&($observer_flag!=1)){
 		if (function_exists('ai_gm_warn')) {
 			ai_gm_warn('roomin.err3', array(
 				'reason' => 'password mismatch',
 				'xml_pass_len' => strlen((string)$xml->head->password),
+				'effective_pass_len' => strlen($effective_room_password),
 				'posted_pass_len' => strlen((string)$room_pass),
 				'xml_pass_empty' => (string)$xml->head->password === '',
+				'effective_from_auth' => $effective_room_password !== (string)$xml->head->password,
 				'posted_pass_empty' => (string)$room_pass === '',
 			));
 		}
