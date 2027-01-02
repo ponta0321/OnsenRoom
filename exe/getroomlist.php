@@ -20,6 +20,9 @@
     if($room_list->load()){
         $room_info['domain']=THIS_DOMAIN;
         $room_info['stime']=time();
+        // v1.3 2026-12-31: サーバ自己紹介情報。ロビー側でバージョン把握・機能フラグ確認に使用。
+        // 既存ロビーは未知のキーを無視するので完全後方互換。
+        $room_info['server_info']=buildServerInfo();
         $room_info['load_avg']=checkLoadAvg(CPU_CORE);
         checkPlayerCapacity($num_of_player);
         $room_info['num_of_player']=$num_of_player;

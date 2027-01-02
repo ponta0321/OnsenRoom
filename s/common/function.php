@@ -1003,3 +1003,30 @@ v1.00
     }
     return $log_string;
 }
+
+/**
+ * ロビー連携で送るサーバ自己紹介情報を組み立てる (v1.3 2026-12-31 新設)
+ *
+ * 用途: 本家ロビーが各ルームサーバの稼働バージョン・機能フラグを把握するため、
+ *       ロビー連携エンドポイント (getroomlist.php / createroom.php 等) のレスポンスに
+ *       埋め込む。未知のキーはロビー側が無視するので完全後方互換。
+ *
+ * - version:       APP_VERSION (例 "1.6.0")
+ * - api_version:   "v1" 固定 (将来 API 仕様が分岐するまで不変)
+ * - ai_gm_enabled: この鯖で AI GM 連携が有効化されているか (AI_GM_RUNTIME_ENABLED)
+ * - features:      機能フラグ (本家ロビーが「この鯖で使える機能」を判定する材料)
+ *
+ * @return array
+ */
+function buildServerInfo() {
+    return array(
+        'version'       => defined('APP_VERSION') ? APP_VERSION : null,
+        'api_version'   => 'v1',
+        'ai_gm_enabled' => defined('AI_GM_RUNTIME_ENABLED') && AI_GM_RUNTIME_ENABLED,
+        'features'      => array(
+            'ai_gm'           => defined('AI_GM_RUNTIME_ENABLED') && AI_GM_RUNTIME_ENABLED,
+            'block_list'      => file_exists(DIR_ROOT.'s/common/block_list.php'),
+            'bootstrap_token' => file_exists(DIR_ROOT.'s/common/api_bootstrap_handlers.php'),
+        ),
+    );
+}

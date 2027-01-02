@@ -86,6 +86,7 @@
         if(($room_list_array=createSessionRoom($room_name,$room_pass,$principal_id,$principal_ip,$expiration_time,$tour_flag,$csr_error_msg,$game_type,$observe_write))!==false){
             $room_info['domain']=THIS_DOMAIN;
 			$room_info['stime']=time();
+			$room_info['server_info']=buildServerInfo(); // v1.3 2026-12-31
 			$room_info['load_avg']=checkLoadAvg(CPU_CORE);
 			checkPlayerCapacity($num_of_player);
 			$room_info['num_of_player']=$num_of_player;
@@ -177,6 +178,7 @@
                 
                     $room_info['domain']=THIS_DOMAIN;
                     $room_info['stime']=time();
+                    $room_info['server_info']=buildServerInfo(); // v1.3 2026-12-31
                     $room_info['load_avg']=checkLoadAvg(CPU_CORE);
                     checkPlayerCapacity($num_of_player);
                     $room_info['num_of_player']=$num_of_player;
