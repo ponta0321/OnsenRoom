@@ -81,6 +81,13 @@
     if(!empty($_POST['discord_room_id'])){
         $discord_room_id=$_POST['discord_room_id'];
     }
+    // v1.3 2026-12-31: ロビーからの「AI GM 連携 ON で作成」要請
+    //   本家ロビーの新規ルーム作成フォームに「AI GM 連携を有効化」チェックボックスが付いた場合、
+    //   ai_gm_enabled=1 が送られてくる想定。ロビー未対応時は常に 0 で無視される (後方互換)。
+    $ai_gm_enabled_request=0;
+    if(!empty($_POST['ai_gm_enabled']) && (int)$_POST['ai_gm_enabled']===1){
+        $ai_gm_enabled_request=1;
+    }
     if($flag==='create_room'){ // ルームの新規作成
         $csr_error_msg='';
         if(($room_list_array=createSessionRoom($room_name,$room_pass,$principal_id,$principal_ip,$expiration_time,$tour_flag,$csr_error_msg,$game_type,$observe_write))!==false){
@@ -92,6 +99,30 @@
 			$room_info['num_of_player']=$num_of_player;
 			$room_info['player_capacity']=PLAYER_CAPACITY;
 			$room_info['room_list']=$room_list_array;
+
+			// v1.3: AI GM 連携 ON 要請があれば、作成直後に有効化
+			//   失敗してもルーム作成自体は成功で返す (部分成功方針)。
+			//   ホストは後から UI で手動有効化可能。
+			if($ai_gm_enabled_request===1){
+				if(file_exists(DIR_ROOT.'s/common/ai_gm_migrate.php')){
+					require_once DIR_ROOT.'s/common/ai_gm_migrate.php';
+				}
+				if(function_exists('ai_gm_enable_at_creation')){
+					$room_hash=md5($room_name);
+					$ai_gm_result=ai_gm_enable_at_creation($room_hash,$principal_id);
+					$room_info['ai_gm_enabled']=(bool)$ai_gm_result['ai_gm_enabled'];
+					if(!$ai_gm_result['ok']){
+						$room_info['ai_gm_error']=$ai_gm_result['error'];
+					}
+				}else{
+					// AI_GM_RUNTIME_ENABLED=false 等でヘルパ未ロード時
+					$room_info['ai_gm_enabled']=false;
+					$room_info['ai_gm_error']='ai_gm_runtime_disabled';
+				}
+			}else{
+				$room_info['ai_gm_enabled']=false;
+			}
+
 			echo json_encode($room_info);
             exit;
         }else{

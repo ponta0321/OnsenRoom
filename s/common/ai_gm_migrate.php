@@ -196,3 +196,80 @@ function ai_gm_migrate_disable($room_id) {
 
     return ['ok' => true, 'restored_password' => $restored_password];
 }
+
+/**
+ * ルーム作成と同時に AI GM を有効化する統合ヘルパー (v1.3 2026-12-31)
+ *
+ * ロビーからのルーム作成要請 (`createroom.php?flag=create_room`) で
+ * `ai_gm_enabled=1` が指定された場合に呼び出される。
+ *
+ * 処理内容:
+ *   1. meta.sqlite.rooms に行を upsert + ai_gm_enabled=1
+ *   2. ホスト単独同意として pl_consents_json を初期化 (PL はまだ誰も入室していない)
+ *   3. data.xml 側の sanitize 実行 (password → room_auth.php に退避)
+ *   4. audit_log に ai_gm_enabled_at_creation を記録
+ *
+ * 失敗時はロールバックせず、ルーム自体は作成済のまま返す (部分成功方針)。
+ * ホストは後から通常の enable-ai-gm UI 操作で再度有効化できる。
+ *
+ * @param string $room_id      md5(room_name)
+ * @param string $host_pid     ホスト (ルーム作成者) の principal_id
+ * @return array ['ok'=>bool, 'ai_gm_enabled'=>bool, 'migration'=>array|null, 'error'=>?string]
+ */
+function ai_gm_enable_at_creation($room_id, $host_pid) {
+    if (!defined('AI_GM_RUNTIME_ENABLED') || !AI_GM_RUNTIME_ENABLED) {
+        return ['ok' => false, 'ai_gm_enabled' => false, 'migration' => null, 'error' => 'ai_gm_runtime_disabled'];
+    }
+
+    try {
+        if (!function_exists('ai_gm_meta_db')) {
+            require_once DIR_ROOT . 's/common/ai_gm_db.php';
+        }
+        if (!function_exists('ai_gm_ensure_room_row')) {
+            require_once DIR_ROOT . 's/common/api_host_auth.php';
+        }
+        if (!function_exists('ai_gm_audit_log')) {
+            require_once DIR_ROOT . 's/common/api_auth.php';
+        }
+
+        ai_gm_ensure_room_row($room_id);
+        $pdo = ai_gm_meta_db();
+        $now = date('c');
+
+        // ホスト単独同意として初期化 (作成直後は PL が誰もいない)
+        $consents = [
+            $host_pid => [
+                'status'       => 'agreed',
+                'requested_at' => $now,
+                'responded_at' => $now,
+                'as_host'      => true,
+                'at_creation'  => true,
+            ],
+        ];
+        $pdo->prepare('UPDATE rooms SET pl_consents_json = ?, ai_gm_enabled = 1, updated_at = ? WHERE room_id = ?')
+            ->execute([json_encode($consents, JSON_UNESCAPED_UNICODE), $now, $room_id]);
+
+        // data.xml サニタイズ (password → room_auth.php 退避)
+        $migration = ai_gm_migrate_enable($room_id);
+
+        ai_gm_audit_log($room_id, null, 'ai_gm_enabled_at_creation', [
+            'by'         => $host_pid,
+            'migration'  => $migration,
+        ]);
+
+        return [
+            'ok'            => true,
+            'ai_gm_enabled' => true,
+            'migration'     => $migration,
+            'error'         => null,
+        ];
+    } catch (Throwable $e) {
+        error_log('[ai_gm_enable_at_creation] failed: ' . $e->getMessage());
+        return [
+            'ok'            => false,
+            'ai_gm_enabled' => false,
+            'migration'     => null,
+            'error'         => 'internal_error: ' . $e->getMessage(),
+        ];
+    }
+}
